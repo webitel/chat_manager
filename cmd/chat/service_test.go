@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -30,6 +31,8 @@ type closeLeaveDB struct {
 	mx       sync.Mutex
 	channels []*pg.Channel
 	causes   map[string]string // [channel.id] closed_cause
+
+	barrier *barrier
 }
 
 func (db *closeLeaveDB) get(id string) *pg.Channel {
@@ -52,6 +55,32 @@ func (db *closeLeaveDB) cause(id string) string {
 	return db.causes[id]
 }
 
+type barrier struct {
+	mx      sync.Mutex
+	left    int
+	release chan struct{}
+}
+
+func newBarrier(n int) *barrier {
+	return &barrier{left: n, release: make(chan struct{})}
+}
+
+func (b *barrier) wait() {
+	b.mx.Lock()
+	if b.left > 0 {
+		b.left--
+		if b.left == 0 {
+			close(b.release)
+		}
+	}
+	b.mx.Unlock()
+
+	select {
+	case <-b.release:
+	case <-time.After(5 * time.Second):
+	}
+}
+
 func appChannel(c *pg.Channel) *app.Channel {
 	member := &app.Channel{
 		Chat: &app.Chat{
@@ -72,6 +101,10 @@ func appChannel(c *pg.Channel) *app.Channel {
 }
 
 func (db *closeLeaveDB) GetSession(_ context.Context, chatID string) (*app.Session, error) {
+	if db.barrier != nil {
+		db.barrier.wait()
+	}
+
 	db.mx.Lock()
 	defer db.mx.Unlock()
 	sender := db.get(chatID)
@@ -98,7 +131,7 @@ func (db *closeLeaveDB) CheckUserChannel(_ context.Context, id string, userID in
 	return &found, nil
 }
 
-func (db *closeLeaveDB) CloseChannel(_ context.Context, id string, cause string) (*pg.Channel, error) {
+func (db *closeLeaveDB) CloseChannel(_ context.Context, id, cause string) (*pg.Channel, error) {
 	db.mx.Lock()
 	defer db.mx.Unlock()
 	c := db.get(id)
@@ -110,7 +143,7 @@ func (db *closeLeaveDB) CloseChannel(_ context.Context, id string, cause string)
 	return &closed, nil
 }
 
-func (db *closeLeaveDB) CloseConversation(_ context.Context, id string, cause string) error {
+func (db *closeLeaveDB) CloseConversation(_ context.Context, id, cause string) error {
 	db.mx.Lock()
 	defer db.mx.Unlock()
 	for _, c := range db.channels {
@@ -121,11 +154,22 @@ func (db *closeLeaveDB) CloseConversation(_ context.Context, id string, cause st
 	return nil
 }
 
+func (db *closeLeaveDB) GetConversationByID(_ context.Context, id string) (*pg.Conversation, error) {
+	return nil, nil //nolint:nilnil // mocked response for test
+}
+
+func (db *closeLeaveDB) GetInviteByID(ctx context.Context, id string) (*pg.Invite, error) {
+	return nil, nil //nolint:nilnil // mocked response for test
+}
+
 // closeLeaveFlow plays the chat@workflow service
 type closeLeaveFlow struct {
 	flow.Client
 	// onBreak is the call_center reaction to the chat@workflow .Break()
 	onBreak func(conversationID string)
+
+	transferMx sync.Mutex
+	transfers  int
 }
 
 func (f *closeLeaveFlow) CloseConversation(conversationID, _ string) error {
@@ -137,6 +181,22 @@ func (f *closeLeaveFlow) CloseConversation(conversationID, _ string) error {
 
 func (f *closeLeaveFlow) BreakBridge(string, flow.BreakBridgeCause) error {
 	return nil
+}
+
+func (f *closeLeaveFlow) TransferTo(_ string, _ *app.Channel, _, _ int64, _ map[string]string) error {
+	f.transferMx.Lock()
+	defer f.transferMx.Unlock()
+
+	f.transfers++
+
+	return nil
+}
+
+func (f *closeLeaveFlow) transferCount() int {
+	f.transferMx.Lock()
+	defer f.transferMx.Unlock()
+
+	return f.transfers
 }
 
 // closeLeaveRouter records events, sent to the chat members
@@ -314,6 +374,49 @@ func TestCloseConversation_ConcurrentLeave(t *testing.T) {
 			assert.Equal(t, tc.wantCause, db.cause(testAgentChatID), "agent channel closed_cause")
 			assert.Equal(t, tc.wantLeft, router.left, "leave_conversation recipients")
 			assert.Equal(t, tc.wantClosed, router.closed, "gateway closed notice recipients")
+		})
+	}
+}
+
+func TestBlindTransfer_ConcurrentTransfers(t *testing.T) {
+	for _, n := range []int{2, 5, 20} {
+		t.Run(fmt.Sprintf("%d concurrent transfers", n), func(t *testing.T) {
+			srv, db, workflow, _ := newCloseLeaveService(t)
+			db.barrier = newBarrier(n)
+
+			var (
+				wg    sync.WaitGroup
+				start = make(chan struct{})
+				errs  = make([]error, n)
+			)
+			for i := range n {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+
+					<-start
+
+					errs[i] = srv.BlindTransfer(
+						context.Background(),
+						&pbchat.ChatTransferRequest{
+							ConversationId: testConversationID,
+							ChannelId:      testAgentChatID,
+							UserId:         30,
+						},
+						&pbchat.ChatTransferResponse{},
+					)
+				}(i)
+			}
+
+			close(start)
+			wg.Wait()
+
+			for _, err := range errs {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, 1, workflow.transferCount(), "chat@workflow .TransferTo() calls")
+			assert.NotEmpty(t, db.cause(testAgentChatID), "agent channel must be closed")
 		})
 	}
 }
