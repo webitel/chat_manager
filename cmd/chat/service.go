@@ -2024,6 +2024,8 @@ func (c *chatService) saveMessage(ctx context.Context, dcx sqlx.ExtContext, send
 		}
 	}
 
+	dropNonWebURLButtons(c.log, sendMessage, slog.String("channel_id", senderChatID))
+
 	// TODO:
 	// 1. Fetch message for 'edit' or 'forward' request;
 	// 2. For founded 'forward' message copy source to sendMessage
