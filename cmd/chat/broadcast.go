@@ -137,6 +137,8 @@ func (c *chatService) executeBroadcast(ctx context.Context, authUser *auth.User,
 
 func (c *chatService) preparationMessage(inputMessage *pbmessages.InputMessage) (*pbchat.Message, error) {
 	message := mapInputMessageToMessage(inputMessage)
+	// before any peer: not every peer type saves the message
+	dropNonWebURLButtons(c.log, message, slog.String("op", "broadcast"))
 
 	file := message.GetFile()
 	if file.GetId() > 0 {
