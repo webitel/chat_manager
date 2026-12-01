@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	goerr "errors"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -21,6 +22,7 @@ import (
 	"github.com/micro/micro/v3/service/broker"
 	"github.com/micro/micro/v3/service/context/metadata"
 	"github.com/micro/micro/v3/service/errors"
+	"google.golang.org/grpc/codes"
 
 	pbbot "github.com/webitel/chat_manager/api/proto/bot"
 	pbchat "github.com/webitel/chat_manager/api/proto/chat"
@@ -502,7 +504,7 @@ func (s *chatService) DeleteMessage(
 		dialog, deleted,
 	)
 
-	*(res) = *(deleted)
+	*res = *deleted //nolint:govet // legacy proto response assignment
 	return nil
 }
 
@@ -968,104 +970,6 @@ func (s *chatService) CloseConversation(
 	return nil
 }
 
-/*func (s *chatService) CloseConversation(
-	ctx context.Context,
-	req *pbchat.CloseConversationRequest,
-	res *pbchat.CloseConversationResponse,
-) error {
-	s.log.Trace().
-		Str("conversation_id", req.GetConversationId()).
-		Str("cause", req.GetCause()).
-		Str("closer_channel_id", req.GetCloserChannelId()).
-		Msg("close conversation")
-
-	conversationID := req.GetConversationId()
-	servName := s.authClient.GetServiceName(&ctx)
-	if servName == "workflow" {
-		// s.chatCache.DeleteCachedMessages(conversationID)
-		if conversationID == "" {
-			return errors.BadRequest("conversation_id not found", "")
-		}
-		resErrorsChan := make(chan error, 4)
-		go func() {
-			if err := s.repo.DeleteConfirmation(conversationID); err != nil {
-				resErrorsChan <- err
-			} else {
-				resErrorsChan <- nil
-			}
-		}()
-		go func() {
-			if err := s.repo.DeleteConversationNode(conversationID); err != nil {
-				resErrorsChan <- err
-			} else {
-				resErrorsChan <- nil
-			}
-		}()
-		go func() {
-			if err := s.eventRouter.RouteCloseConversationFromFlow(&conversationID, req.GetCause()); err != nil {
-				resErrorsChan <- err
-			} else {
-				resErrorsChan <- nil
-			}
-		}()
-		go func() {
-			if err := s.closeConversation(ctx, &conversationID); err != nil {
-				resErrorsChan <- err
-			} else {
-				resErrorsChan <- nil
-			}
-		}()
-		for i := 0; i < 4; i++ {
-			if err := <-resErrorsChan; err != nil {
-				s.log.Error().Msg(err.Error())
-				return err
-			}
-		}
-		return nil
-	}
-	closerChannel, err := s.repo.CheckUserChannel(ctx, req.GetCloserChannelId(), req.GetAuthUserId())
-	if err != nil {
-		s.log.Error().Msg(err.Error())
-		return err
-	}
-	if closerChannel == nil {
-		s.log.Warn().Msg("channel not found")
-		return errors.BadRequest("channel not found", "")
-	}
-	conversationID = closerChannel.ConversationID // resolved from DB
-	resErrorsChan := make(chan error, 3)
-	go func() {
-		if err := s.eventRouter.RouteCloseConversation(closerChannel, req.GetCause()); err != nil {
-			resErrorsChan <- err
-		} else {
-			resErrorsChan <- nil
-		}
-	}()
-	go func() {
-		if !closerChannel.Internal || closerChannel.FlowBridge {
-			if err := s.flowClient.CloseConversation(conversationID); err != nil {
-				resErrorsChan <- err
-				return
-			}
-		}
-		resErrorsChan <- nil
-	}()
-	go func() {
-		if err := s.closeConversation(ctx, &conversationID); err != nil {
-			resErrorsChan <- err
-		} else {
-			resErrorsChan <- nil
-		}
-	}()
-	for i := 0; i < 3; i++ {
-		if err := <-resErrorsChan; err != nil {
-			s.log.Error().Msg(err.Error())
-			return err
-		}
-	}
-	return nil
-}*/
-
 func (s *chatService) JoinConversation(
 	ctx context.Context,
 	req *pbchat.JoinConversationRequest,
@@ -1198,7 +1102,9 @@ func (s *chatService) JoinConversation(
 	return nil
 }
 
-func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversationRequest, breakBridge flow.BreakBridgeCause) error {
+var ErrConversationClosing = errors.New("chat.leave.conversation.being_closed", "chat: conversation is being closed", int32(codes.FailedPrecondition))
+
+func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversationRequest, breakBridge flow.BreakBridgeCause) (*pg.Channel, error) {
 	var (
 		channelChatID  = req.GetChannelId()
 		channelFromID  = req.GetAuthUserId()
@@ -1218,10 +1124,9 @@ func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversati
 		ctx, channelChatID, channelFromID,
 	)
 	if err != nil {
-		log.Error("FAILED Lookup CHAT Channel",
-			slog.Any("error", err),
-		)
-		return err
+		log.Error("FAILED Lookup CHAT Channel", slog.Any("error", err))
+
+		return nil, err
 	}
 
 	found := sender != nil
@@ -1232,7 +1137,7 @@ func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversati
 	found = found && (conversationID == "" || strings.EqualFold(sender.ConversationID, conversationID))
 
 	if !found {
-		return errors.NotFound(
+		return nil, errors.NotFound(
 			"chat.leave.channel.from.not_found",
 			"chat: leave FROM channel ID=%s user ID=%d not found or been closed",
 			channelChatID, channelFromID,
@@ -1240,43 +1145,28 @@ func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversati
 	}
 
 	if _, closing := s.closing.Load(sender.ConversationID); closing {
-		log.Debug("SKIP Leave: conversation is being closed",
-			slog.String("cause", leaveCause.String()),
-		)
+		log.Debug("SKIP Leave: conversation is being closed", slog.String("cause", leaveCause.String()))
 
-		return nil
+		return nil, ErrConversationClosing
 	}
-
-	// if conversationID != "" {
-	// 	if conversationID != sender.ConversationID {
-	// 		s.log.Warn().Msg("channel.conversation_id mismatch")
-	// 		return errors.BadRequest("channel.conversation_id mismatch", "")
-	// 	}
-	// }
 
 	// ----- PERFORM ---------------------------------
 	// 1. Mark given .channel.id as "closed" !
 	closed, err := s.repo.CloseChannel(ctx, sender.ID, leaveCause.String()) // channelChatID)
 	if err != nil {
-		log.Error(err.Error(),
-			slog.Any("error", err),
-		)
-		return err
+		log.Error(err.Error(), slog.Any("error", err))
+
+		return nil, err
 	}
 
 	if closed == nil {
-		// NOTE: NOT FOUND -or- already been CLOSED
-		// Loyal and idempotent !
-		return nil // OK
+		return nil, nil //nolint:nilnil // intentional: idempotent no-op, callers check for nil channel
 	}
 
 	// SYNC // NOT PARALLEL
 	await := make(chan error, 2)
 	for _, async := range []func(){
 		func() {
-			// await <- s.flowClient.BreakBridge(
-			// 	sender.ConversationID, breakBridge,
-			// )
 			err := s.flowClient.BreakBridge(
 				sender.ConversationID, breakBridge,
 			)
@@ -1286,9 +1176,7 @@ func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversati
 				}
 			}
 			await <- err // DONE: workflow.BreakBridge();
-			// },
-			// func() {
-			// omitted ? populate breakBridge cause
+
 			var leaveNotify string
 			if breakBridge != flow.LeaveConversationCause {
 				leaveNotify = string(breakBridge)
@@ -1311,36 +1199,11 @@ func (s *chatService) leaveChat(ctx context.Context, req *pbchat.LeaveConversati
 				slog.Int64("user_id", sender.UserID),
 				slog.String("conversation_id", sender.ConversationID),
 			)
-			// return err // NON Fatal !
 		}
 	}
 	close(await)
 
-	/*/ parallel
-	resErrorsChan := make(chan error, 2)
-	go func() {
-		if closed.FlowBridge {
-			if err := s.flowClient.BreakBridge(conversationID, flow.LeaveConversationCause); err != nil {
-				resErrorsChan <- err
-				return
-			}
-		}
-		resErrorsChan <- nil
-	}()
-	go func() {
-		if err := s.eventRouter.RouteLeaveConversation(closed, &conversationID); err != nil {
-			resErrorsChan <- err
-		} else {
-			resErrorsChan <- nil
-		}
-	}()
-	for i := 0; i < 2; i++ {
-		if err := <-resErrorsChan; err != nil {
-			s.log.Error().Msg(err.Error())
-			// return err
-		}
-	}*/
-	return nil
+	return closed, nil
 }
 
 // LeaveConversation means the agent leaved conversation and the initiator channel must be closed (cause reason agent_leave)
@@ -1349,8 +1212,12 @@ func (s *chatService) LeaveConversation(
 	req *pbchat.LeaveConversationRequest,
 	res *pbchat.LeaveConversationResponse,
 ) error {
-	// use the incoming kick reason (from engine or call_center) in database
-	return s.leaveChat(ctx, req, flow.LeaveConversationCause)
+	_, err := s.leaveChat(ctx, req, flow.LeaveConversationCause)
+	if err != nil && !goerr.Is(err, ErrConversationClosing) {
+		return err
+	}
+
+	return nil
 }
 
 func (s *chatService) InviteToConversation(
@@ -1621,7 +1488,7 @@ func (s *chatService) DeclineInvitation(
 		if re.Id == "" {
 			code := http.StatusInternalServerError
 			re.Id = "chat.invite.decline.error"
-			re.Code = (int32)(code)
+			re.Code = int32(code)
 			re.Status = http.StatusText(code)
 			// re.Detail = err.Error() // Something went wrong !
 		}
@@ -2057,12 +1924,14 @@ func (c *chatService) saveMessage(ctx context.Context, dcx sqlx.ExtContext, send
 	for _, findBinding := range []*map[string]string{
 		&forwardFromBinding, &replyToBinding,
 	} {
-		if *(findBinding) == nil {
+		if *findBinding == nil {
 			continue
 		}
-		delete(*(findBinding), "")
-		if len(*(findBinding)) == 0 {
-			*(findBinding) = nil
+
+		delete(*findBinding, "")
+
+		if len(*findBinding) == 0 {
+			*findBinding = nil
 		}
 	}
 
@@ -2387,7 +2256,7 @@ func (c *chatService) saveMessage(ctx context.Context, dcx sqlx.ExtContext, send
 	}
 
 	saveBinding := sendMessage.Variables
-	// NOTE: Hide bindings from recepients, because this implies system request info !
+	// NOTE: Hide bindings from recipients, because this implies system request info !
 	// sendMessage.Variables = nil
 
 	if saveBinding != nil {
@@ -2904,7 +2773,7 @@ func (c *chatService) saveMessage(ctx context.Context, dcx sqlx.ExtContext, send
 	return saveMessage, nil
 }
 
-// SendMessage publishes given message to all related recepients
+// SendMessage publishes given message to all related recipients
 // Override: event_router.RouteMessage()
 func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, notify *pbchat.Message) (sent int, err error) {
 	// FROM
@@ -3101,7 +2970,7 @@ func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, no
 
 			if data.workflow == nil {
 				// proto.Clone(notify).(*pbchat.Message)
-				send := *(notify) // shallowcopy
+				send := *notify //nolint:govet // legacy proto response assignment
 				// Postback. Button click[ed].
 				// Webitel Bot (Schema) side.
 				if btn := notify.Postback; btn != nil {
@@ -3139,7 +3008,7 @@ func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, no
 				oldValue, exists := binding[key]
 				rebind = rebind || !exists || newValue != oldValue
 				if exists && newValue != oldValue {
-					// FIXME: key(s) must be unique within recepients ? What if not ?
+					// FIXME: key(s) must be unique within recipients ? What if not ?
 				}
 				// reset|override (!)
 				if binding == nil {
@@ -3151,7 +3020,7 @@ func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, no
 			notify.Variables = binding
 		}
 
-		(sent)++ // calc active recepients !
+		sent++ // calc active recipients !
 
 		if err != nil {
 			// FIXME: just log failed attempt ?
@@ -3321,7 +3190,7 @@ func (c *chatService) sendSystemLevelMessage(ctx context.Context, sender *app.Ch
 			}
 		}
 
-		(sent)++ // calc active recepients !
+		sent++ // calc active recipients !
 
 		if err != nil {
 			// FIXME: just log failed attempt ?
@@ -3507,7 +3376,7 @@ func (c *chatService) sendChatClosed(ctx context.Context, chatRoom *app.Session,
 			err = c.eventRouter.SendMessageToGateway(sender, member, notice)
 		}
 
-		(sent)++ // calc active recepients !
+		sent++ // calc active recipients !
 
 		if err != nil {
 			// FIXME: just log failed attempt ?
@@ -3593,12 +3462,14 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 		chatFlowID = req.GetConversationId()
 	)
 
-	c.log.Debug("TRANSFER Conversation",
+	log := c.log.With(
 		slog.String("conversation_id", chatFlowID),
 		slog.String("channel_id", chatFromID),
 		slog.Int64("schema_id", schemaToID),
 		slog.Int64("user_id", userToID),
 	)
+
+	log.DebugContext(ctx, "TRANSFER Conversation")
 
 	if chatFlowID == "" && chatFromID == "" {
 		return errors.BadRequest(
@@ -3606,13 +3477,6 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 			"transfer: chat .conversation_id or sender .channel_id required but missing",
 		)
 	}
-
-	// if schemaToID == 0 {
-	// 	return errors.BadRequest(
-	// 		"chat.transfer.flow.schema_id.required",
-	// 		"chat: transfer:to schema_id required but missing",
-	// 	)
-	// }
 
 	if schemaToID == 0 && userToID == 0 {
 		return errors.BadRequest(
@@ -3636,9 +3500,7 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 		return ""
 	}
 
-	chat, err := c.repo.GetSession(
-		ctx, coalesce(chatFromID, chatFlowID),
-	)
+	chat, err := c.repo.GetSession(ctx, coalesce(chatFromID, chatFlowID))
 	if err != nil {
 		return err
 	}
@@ -3647,7 +3509,7 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 		// The Conversation (chat@flow) channel not found
 		return errors.BadRequest(
 			"chat.transfer.conversation.not_found",
-			"transfer: conversation ID=%s not found or been closed",
+			"transfer: conversation id=%s not found or been closed",
 			chatFlowID,
 		)
 	}
@@ -3658,7 +3520,7 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 		// The Originator (user@webitel) channel not found
 		return errors.BadRequest(
 			"chat.transfer.channel.not_found",
-			"transfer: origin channel ID=%s not found or been closed",
+			"transfer: origin channel id=%s not found or been closed",
 			chatFromID,
 		)
 	}
@@ -3668,77 +3530,52 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 	conversation := chat.GetMember(chatFlowID) // MUST: schema@workflow (conversationId)
 	_ = conversation.ID                        // NOTNULL
 
-	/*var userToID int64 = 72
-	if userToID != 0 {
-		var res pbchat.InviteToConversationResponse
-		err = c.InviteToConversation(ctx,
-			&pbchat.InviteToConversationRequest{
-				User: &pbchat.User{
-					UserId:     userToID,
-					Type:       "",
-					Connection: "",
-					Internal:   true,
-				},
-				ConversationId:   originator.Chat.Invite, // chatFlowID,
-				InviterChannelId: originator.Chat.ID, // chatFromID,
-				AuthUserId:       originator.User.ID,
-				DomainId:         originator.DomainID,
-				Title:            originator.Title,
-				TimeoutSec:       16,
-				AppId:            "",
-				Variables:        req.GetVariables(),
-			},
-			&res,
-		)
-		if err != nil {
-			return err
-		}
-		// return err // err | <nil>
-	}*/
-
 	switch originator.Channel {
 	case "websocket":
-
 		if chatFromID == chatFlowID {
-			// Transfer request from Flow schema itself !
-			// DO NOTHING More !..
 			break
 		}
-		// if originator.FlowBridge {
-		// 	// LeaveConversation()
-		// } else {
-		// 	// DeclineInvitation()
-		// }
+
 		// In case of NON-Accepted Invite Request !
 		var decline pbchat.DeclineInvitationResponse
 		// NOTE: Ignore errors; Calling this just to be sure that originator's channel is kicked !
-		_ = c.DeclineInvitation(ctx,
+		_ = c.DeclineInvitation(
+			ctx,
 			&pbchat.DeclineInvitationRequest{
 				ConversationId: chatFlowID,
 				InviteId:       chatFromID,
 				AuthUserId:     originator.User.ID,
-			}, &decline,
+			},
+			&decline,
 		)
-		// In case of Agent (Originator) Bridge Application running !
-		// var leave pbchat.LeaveConversationResponse
-		// NOTE: Ignore errors; Calling this just to be sure that originator's channel is kicked !
-		// Cause of the originator kick is clearly defined here
-		_ = c.leaveChat(ctx, &pbchat.LeaveConversationRequest{
-			ConversationId: chatFlowID,
-			AuthUserId:     originator.User.ID,
-			ChannelId:      chatFromID,
-			Cause:          pbchat.LeaveConversationCause_transfer,
-		}, flow.TransferCause)
+
+		closed, err := c.leaveChat(
+			ctx,
+			&pbchat.LeaveConversationRequest{
+				ConversationId: chatFlowID,
+				AuthUserId:     originator.User.ID,
+				ChannelId:      chatFromID,
+				Cause:          pbchat.LeaveConversationCause_transfer,
+			},
+			flow.TransferCause,
+		)
+		if err != nil {
+			if goerr.Is(err, ErrConversationClosing) {
+				return nil
+			}
+
+			return err
+		}
+
+		if closed == nil {
+			log.WarnContext(ctx, "conversation has been already transferred from this channel")
+
+			return nil
+		}
 
 	case "chatflow":
 		// FIXME:
 	}
-
-	/*/ COMPLETE: Transfer TO User ?
-	if userToID != 0 {
-		// res.* ?
-		return nil
-	}*/
 
 	transferVars := req.GetVariables()
 	if transferVars == nil {
@@ -3756,15 +3593,16 @@ func (c *chatService) BlindTransfer(ctx context.Context, req *pbchat.ChatTransfe
 
 	// PERFORM: SWITCH Flow runtime schema(s) !
 	err = c.flowClient.TransferTo(
-		chatFlowID, originator,
-		schemaToID, userToID,
-		// merge channel.variables latest state
+		chatFlowID,
+		originator,
+		schemaToID,
+		userToID,
 		transferVars,
 	)
 	if err != nil {
 		return err
 	}
-	// res.* ?
+
 	return nil
 }
 
