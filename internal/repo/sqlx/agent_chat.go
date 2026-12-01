@@ -281,12 +281,13 @@ func constructAgentChatQuery(req *app.SearchOptions) (ctx *SELECT, plan dataFetc
 
                        UNION ALL
                        -- contact or user
-                       SELECT ROW (coalesce(ct.id, c.id), (CASE WHEN ct.id ISNULL THEN 'client' ELSE 'contact' END), coalesce(ct.common_name, c.name))
+                       (SELECT ROW (coalesce(ct.id, c.id), (CASE WHEN ct.id ISNULL THEN 'client' ELSE 'contact' END), coalesce(ct.common_name, c.name))
                        FROM chat.client c
                                 LEFT JOIN contacts.contact_imclient im ON im.user_id = c.id
                                 LEFT JOIN contacts.contact ct ON im.contact_id = ct.id
                        WHERE c.id = ANY
-                             (SELECT user_id FROM chat.channel WHERE NOT internal AND id = m.channel_id LIMIT 1)),
+                             (SELECT user_id FROM chat.channel WHERE NOT internal AND id = m.channel_id LIMIT 1)
+                       LIMIT 1)),
                    m.text,
                    (file),
                    content)
