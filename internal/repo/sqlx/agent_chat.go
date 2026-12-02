@@ -282,11 +282,13 @@ func constructAgentChatQuery(req *app.SearchOptions) (ctx *SELECT, plan dataFetc
                        UNION ALL
                        -- contact or user
                        (SELECT ROW (coalesce(ct.id, c.id), (CASE WHEN ct.id ISNULL THEN 'client' ELSE 'contact' END), coalesce(ct.common_name, c.name))
-                       FROM chat.client c
-                                LEFT JOIN contacts.contact_imclient im ON im.user_id = c.id
+                       FROM chat.channel ch
+                                JOIN chat.client c ON c.id = ch.user_id
+                                LEFT JOIN contacts.contact_imclient im ON im.user_id = c.id AND im.protocol = ch.type
                                 LEFT JOIN contacts.contact ct ON im.contact_id = ct.id
-                       WHERE c.id = ANY
-                             (SELECT user_id FROM chat.channel WHERE NOT internal AND id = m.channel_id LIMIT 1)
+                       WHERE ch.id = m.channel_id
+                         AND NOT ch.internal
+                       ORDER BY im.client_app = ch.connection DESC NULLS LAST
                        LIMIT 1)),
                    m.text,
                    (file),
@@ -422,10 +424,12 @@ func constructAgentChatQuery(req *app.SearchOptions) (ctx *SELECT, plan dataFetc
 			})
 		case "contact":
 			ctx.Query = ctx.Query.Column(CompactSQL(`(SELECT ROW (ct.id, null, ct.common_name, ct.ver)
-                       FROM contacts.contact_imclient im
+                       FROM chat.channel ch
+                                JOIN contacts.contact_imclient im ON im.user_id = ch.user_id AND im.protocol = ch.type
                                 LEFT JOIN contacts.contact ct ON im.contact_id = ct.id
-                       WHERE im.user_id = ANY
-                             (SELECT user_id FROM chat.channel WHERE NOT internal AND conversation_id = ` + ident(left, "id") + ` LIMIT 1)
+                       WHERE ch.conversation_id = ` + ident(left, "id") + `
+                         AND NOT ch.internal
+                       ORDER BY im.client_app = ch.connection DESC NULLS LAST
                        LIMIT 1) contact`),
 			)
 			plan = append(plan, func(node *messages.AgentChat) any {
