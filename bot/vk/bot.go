@@ -82,36 +82,7 @@ func NewVkBot(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	var (
-		botAPI     *vk.VK
-		httpClient *http.Client
-	)
-
-	trace := profile["trace"]
-	if on, _ := strconv.ParseBool(trace); on {
-		var transport http.RoundTripper
-		if httpClient != nil {
-			transport = httpClient.Transport
-		}
-		if transport == nil {
-			transport = http.DefaultTransport
-		}
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  true,
-		}
-		if httpClient == nil {
-			httpClient = &http.Client{
-				Transport: transport,
-			}
-		} else {
-			httpClient.Transport = transport
-		}
-	}
-	botAPI = vk.NewVK(credentials.Secret)
-	if httpClient != nil {
-		botAPI.Client = httpClient
-	}
+	botAPI := vk.NewVK(credentials.Secret)
 
 	return &VKBot{
 		Gateway:  agent,

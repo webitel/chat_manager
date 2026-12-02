@@ -22,7 +22,11 @@ func (c *TransportDump) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	// region: DUMP Request
 	reqId, _ := uuid.NewRandom() // fmt.Sprintf("%p", h.Context())
-	dump, err := httputil.DumpRequestOut(req, c.WithBody && req.ContentLength > 0)
+	out := req.Clone(req.Context())
+	out.URL = RedactURL(req.URL)
+	out.Header = redactHeader(req.Header)
+	dump, err := httputil.DumpRequestOut(out, c.WithBody && req.ContentLength > 0)
+	req.Body = out.Body
 
 	tracef := stdlog.Tracef
 	if err != nil {
@@ -37,7 +41,7 @@ func (c *TransportDump) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	if err != nil {
 		tracef = stdlog.Errorf
-		dump = []byte("error: " + err.Error())
+		dump = []byte("error: " + RedactURLError(err).Error())
 		tracef("\t>>>>> RESPONSE (%s) >>>>>\n\n%s\n\n", reqId, dump)
 		// Failure(!)
 		return resp, err

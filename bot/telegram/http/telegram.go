@@ -79,47 +79,9 @@ func NewTelegramBot(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) {
 		)
 	}
 
-	var (
-		botAPI     *telegram.BotAPI
-		httpClient *http.Client
+	botAPI, err := telegram.NewBotAPIWithClient(
+		token, telegram.APIEndpoint, bot.RedactedClient{Client: &http.Client{}},
 	)
-
-	trace := profile["trace"]
-	if on, _ := strconv.ParseBool(trace); on {
-		var transport http.RoundTripper
-		if httpClient != nil {
-			transport = httpClient.Transport
-		}
-		if transport == nil {
-			transport = http.DefaultTransport
-		}
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  true,
-		}
-		if httpClient == nil {
-			httpClient = &http.Client{
-				Transport: transport,
-			}
-		} else {
-			httpClient.Transport = transport
-		}
-	}
-
-	// httpClient = &http.Client{
-	// 	Transport: &transportDump{
-	// 		r: http.DefaultTransport,
-	// 		WithBody: true,
-	// 	},
-	// }
-
-	if httpClient == nil {
-		botAPI, err = telegram.NewBotAPI(token)
-	} else {
-		botAPI, err = telegram.NewBotAPIWithClient(
-			token, telegram.APIEndpoint, httpClient,
-		)
-	}
 
 	if err != nil {
 		switch e := err.(type) {
