@@ -1242,7 +1242,7 @@ type webChatInfo struct {
 func (c *WebChatBot) join(client *webChat, conn *websocket.Conn) {
 
 	chatID := client.ChatID
-	primary := len(client.conn) == 0
+	primary := true
 	// PUSH: chatInfo !
 	posted := client.post(func() {
 		// build
