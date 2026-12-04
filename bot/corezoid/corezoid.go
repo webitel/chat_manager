@@ -173,27 +173,6 @@ func NewCorezoidBot(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) {
 		}
 	}
 
-	if on, _ := strconv.ParseBool(profile["trace"]); on {
-		var transport http.RoundTripper
-		if client != nil {
-			transport = client.Transport
-		}
-		if transport == nil {
-			transport = http.DefaultTransport
-		}
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  true,
-		}
-		if client == nil {
-			client = &http.Client{
-				Transport: transport,
-			}
-		} else {
-			client.Transport = transport
-		}
-	}
-
 	// endregion
 
 	return &CorezoidBot{

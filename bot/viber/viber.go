@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -58,30 +57,6 @@ func New(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 	}
 	// Sender's specified .Name
 	botName, _ := profile["bot_name"]
-	// HTTP Client | http.DefaultClient
-	var client *http.Client
-	trace := profile["trace"]
-	if on, _ := strconv.ParseBool(trace); on {
-		var transport http.RoundTripper
-		if client != nil {
-			transport = client.Transport
-		}
-		if transport == nil {
-			transport = http.DefaultTransport
-		}
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  true,
-		}
-		if client == nil {
-			client = &http.Client{
-				Transport: transport,
-			}
-		} else {
-			// NOTE: Be aware of http.DefaultClient.Transport reassignment !
-			client.Transport = transport
-		}
-	}
 
 	// Parse and validate message templates
 	agent.Template = bot.NewTemplate(
@@ -120,7 +95,6 @@ func New(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 		return nil, err
 	}
 	app.Gateway = agent
-	app.Client = client
 	app.Token = botToken
 
 	sender := &User{
