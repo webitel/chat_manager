@@ -1,21 +1,17 @@
 package flow
 
 import (
-	"github.com/micro/micro/v3/service/errors"
-	"github.com/webitel/chat_manager/internal/contact"
 	"log/slog"
-
 	"strconv"
 	"sync"
 
-	// "errors"
-	// "context"
-	// "github.com/micro/go-micro/v2/errors"
+	"github.com/micro/micro/v3/service/errors"
 
 	// strategy "github.com/webitel/chat_manager/internal/selector"
 	chat "github.com/webitel/chat_manager/api/proto/chat"
 	flow "github.com/webitel/chat_manager/api/proto/workflow"
 	"github.com/webitel/chat_manager/app"
+	"github.com/webitel/chat_manager/internal/contact"
 	store "github.com/webitel/chat_manager/internal/repo/sqlx"
 )
 
@@ -59,13 +55,10 @@ type Agent struct {
 }
 
 func NewClient(
-
 	log *slog.Logger,
 	store store.CacheRepository,
 	client flow.FlowChatServerService,
-
 ) *Agent {
-
 	return &Agent{
 		Log:     log,
 		Store:   store,
@@ -75,7 +68,6 @@ func NewClient(
 }
 
 func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
-
 	c.RLock() // +R
 	channel, ok := c.channel[conversationID]
 	c.RUnlock() // -R
@@ -85,7 +77,6 @@ func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
 	}
 
 	channel = &Channel{
-
 		Log:   c.Log,
 		Store: c.Store,
 		Agent: c.Client,
@@ -104,7 +95,6 @@ func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
 }
 
 func (c *Agent) delChannel(conversationID string) (ok bool) {
-
 	c.Lock() // +RW
 	if _, ok = c.channel[conversationID]; ok {
 		delete(c.channel, conversationID)
@@ -121,6 +111,7 @@ func (c *Agent) WaitMessage(conversationId, confirmationId string) error {
 	if err != nil {
 		return err
 	}
+
 	sub.setPending(confirmationId, "*")
 	// sub.Pending = confirmationId
 	// Perisist changes
@@ -128,11 +119,11 @@ func (c *Agent) WaitMessage(conversationId, confirmationId string) error {
 	if err != nil {
 		return err
 	}
+
 	return nil
 }
 
 func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error {
-
 	channel, err := c.GetChannel(sender.ConversationID)
 	if err != nil {
 		return err
@@ -144,7 +135,7 @@ func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error 
 	}
 
 	if channel.ProfileID == 0 {
-		// RESTORE: recepient processing ...
+		// RESTORE: recipient processing ...
 		// NOTE: sender for now is webitel.chat.bot channel only !
 		schemaProfileID, err := strconv.ParseInt(sender.Connection.String, 10, 64)
 		if err != nil {
@@ -157,10 +148,10 @@ func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error 
 
 	// PERFORM !
 	err = channel.Send(message)
-
 	if err != nil {
 		// NOTE: remove to be renewed next time ...
 		_ = c.delChannel(channel.ID)
+
 		return err
 	}
 
@@ -168,7 +159,6 @@ func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error 
 }
 
 func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error {
-
 	// channel, err := c.GetChannel(sender.ConversationID)
 	channel, err := c.GetChannel(target.Chat.ID) // NOTE: target.Chat.ID == target.Chat.Invite
 	if err != nil {
@@ -181,9 +171,8 @@ func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error 
 	}
 
 	if channel.ProfileID == 0 {
-		// RESTORE: recepient processing ...
-		channel.ProfileID, channel.Host, _ =
-			contact.ContactObjectNode(target.Contact)
+		// RESTORE: recipient processing ...
+		channel.ProfileID, channel.Host, _ = contact.ContactObjectNode(target.Contact)
 		// [NOW] Except webitel.chat.bot there is webitel.chat.portal with no such profile !
 		// // NOTE: sender for now is webitel.chat.bot channel only !
 	}
@@ -191,10 +180,10 @@ func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error 
 
 	// PERFORM !
 	err = channel.Send(message)
-
 	if err != nil {
 		// NOTE: remove to be renewed next time ...
 		_ = c.delChannel(channel.ID)
+
 		return err
 	}
 
@@ -203,7 +192,6 @@ func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error 
 
 // Init chat => flow chat-channel communication state
 func (c *Agent) Init(sender *store.Channel, message *chat.Message) error {
-
 	// now := time.Now()
 	// date := now.UTC().Unix()
 
@@ -211,21 +199,19 @@ func (c *Agent) Init(sender *store.Channel, message *chat.Message) error {
 	botGatewayID, err := strconv.ParseInt(
 		sender.Connection.String, 10, 64,
 	)
-
 	if err != nil {
 		// MUST: be valid profile@webitel.chat.bot channel as a sender !
 		return err
 	}
 
 	channel := &Channel{
-
 		Log:   c.Log,
 		Host:  "", // PEEK
 		Agent: c.Client,
 		Store: c.Store,
 		// ChannelID: reflects .start channel member.id
 		ID:   sender.ConversationID,
-		Chat: *(sender),
+		Chat: *sender,
 		// User: &chat.User{
 		// 	UserId:     0, // profile.schema.id
 		// 	Type:       "chatflow",
@@ -413,15 +399,12 @@ func (c *Agent) Init(sender *store.Channel, message *chat.Message) error {
 }*/
 
 func (c *Agent) CloseConversation(conversationID, cause string) error {
-
 	channel, err := c.GetChannel(conversationID)
-
 	if err != nil {
 		return err
 	}
 
 	err = channel.Close(cause)
-
 	if err != nil {
 		return err
 	}
@@ -459,15 +442,12 @@ func (c *Agent) CloseConversation(conversationID, cause string) error {
 }
 
 func (c *Agent) BreakBridge(conversationID string, cause BreakBridgeCause) error {
-
 	channel, err := c.GetChannel(conversationID)
-
 	if err != nil {
 		return err
 	}
 
 	err = channel.BreakBridge(cause)
-
 	if err != nil {
 		// NOTE: ignore "grpc.chat.conversation.not_found" !
 		return err
@@ -519,9 +499,7 @@ func (c *Agent) BreakBridge(conversationID string, cause BreakBridgeCause) error
 }*/
 
 func (c *Agent) TransferTo(conversationID string, originator *app.Channel, schemaToID, userToID int64, setVars map[string]string) error {
-
 	channel, err := c.GetChannel(conversationID)
-
 	if err != nil {
 		return err
 	}
@@ -529,18 +507,17 @@ func (c *Agent) TransferTo(conversationID string, originator *app.Channel, schem
 	// merge channel.variables latest state
 	if setVars != nil {
 		delete(setVars, "")
+
 		if n := len(setVars); n != 0 {
 			chatVars := channel.Variables
 			if chatVars == nil {
 				chatVars = make(map[string]string, n)
 			}
+
 			for key, val := range setVars {
-				// switch key {
-				// case "xfer", "flow", "chat", "user", "from": // system; DO NOT reassign !
-				// default:
-				// }
 				chatVars[key] = val
 			}
+
 			channel.Variables = chatVars
 		}
 	}

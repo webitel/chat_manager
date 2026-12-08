@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	// "net/http"
-
 	"github.com/golang/protobuf/proto"
 	"github.com/micro/micro/v3/service/client"
 	"github.com/micro/micro/v3/service/errors"
@@ -59,13 +57,10 @@ type Channel struct {
 
 // NewChannel chat@workflow
 func NewChannel(
-
 	log *slog.Logger,
 	store store.CacheRepository,
 	agent bot.FlowChatServerService,
-
 ) *Channel {
-
 	return &Channel{
 		Log:   log,
 		Store: store,
@@ -79,6 +74,7 @@ func (c *Channel) ChatID() string {
 	if c.ID == "" {
 		c.ID = c.Chat.ConversationID
 	}
+
 	return c.ID
 }
 
@@ -90,7 +86,6 @@ func (c *Channel) DomainID() int64 {
 // UserID defines end-user for .this channel {.ProfileID}
 // This MUST be the flow ${schema.id} which acts as a webitel @bot
 func (c *Channel) UserID() int64 {
-
 	if c.ProfileID == 0 {
 		if originator := c.Chat.Connection.String; originator != "" {
 			c.ProfileID, _ = strconv.ParseInt(originator, 10, 64)
@@ -206,15 +201,13 @@ lookup:
 
 // call implements client.CallWrapper to keep tracking channel @workflow service node
 func (c *Channel) callWrap(next client.CallFunc) client.CallFunc {
-	return func(ctx context.Context, addr string, req client.Request, rsp interface{}, opts client.CallOptions) error {
-
+	return func(ctx context.Context, addr string, req client.Request, rsp any, opts client.CallOptions) error {
 		c.ID = c.ChatID() // resolve channel's chat-id ! early binding
 
 		// doRequest
 		err := next(ctx, addr, req, rsp, opts)
 		//
 		if err != nil {
-
 			if c.Host != "" {
 				c.Log.Warn("[ CHAT::FLOW ] LOST",
 					slog.Int64("pid", c.UserID()),   // channel: schema@bot.profile (external)
@@ -227,6 +220,7 @@ func (c *Channel) callWrap(next client.CallFunc) client.CallFunc {
 					slog.Any("error", err),
 				)
 			}
+
 			c.Host = ""
 
 			re := errors.FromError(err)
@@ -244,6 +238,7 @@ func (c *Channel) callWrap(next client.CallFunc) client.CallFunc {
 		if c.Host == "" {
 			// NEW! Hosted!
 			c.Host = addr
+
 			re := c.Store.WriteConversationNode(c.ID, c.Host)
 			if err = re; err != nil {
 				// s.log.Error().Msg(err.Error())
@@ -258,11 +253,12 @@ func (c *Channel) callWrap(next client.CallFunc) client.CallFunc {
 				slog.String("conversation_id", c.ChatID()),
 				slog.String("host", c.Host), // == addr
 			)
-
 		} else if addr != c.Host {
 			// Hosted! But JUST Served elsewhere ...
-			var seed string             // WANTED
+			var seed string // WANTED
+
 			seed, c.Host = c.Host, addr // RESET
+
 			re := c.Store.WriteConversationNode(c.ID, c.Host)
 			if err = re; err != nil {
 				// s.log.Error().Msg(err.Error())
@@ -317,9 +313,7 @@ func (c chatFlowSelector) Select(hosts []string, opts ...selector.SelectOption) 
 	if c.Host == "lookup" {
 		c.Host = "" // RESET
 	} else if c.Host == "" && c.ChatID() != "" {
-
 		node, err := c.Store.ReadConversationNode(c.ID)
-
 		if err != nil {
 			c.Log.Error("RECOVER Failed lookup store for chat@workflow channel host",
 				slog.String("chat-id", c.ID), // channel: chat@workflow.schema.bot (internal)
@@ -328,9 +322,7 @@ func (c chatFlowSelector) Select(hosts []string, opts ...selector.SelectOption) 
 			)
 
 			c.Host = ""
-
 		} else if node != "" {
-
 			c.Host = node
 			perform = "LOCATE"
 
@@ -342,7 +334,6 @@ func (c chatFlowSelector) Select(hosts []string, opts ...selector.SelectOption) 
 			// 	Str("host", c.Host).
 			// 	Msg("RECOVERY")
 		}
-
 	} // else if c.Host != "" {
 
 	// 	// c.Log.Debug().
@@ -363,15 +354,16 @@ func (c chatFlowSelector) Select(hosts []string, opts ...selector.SelectOption) 
 	}
 
 	var peer string
+
 	for _, host := range hosts {
 		if host == c.Host {
 			peer = host
+
 			break
 		}
 	}
 
 	if peer == "" {
-
 		c.Log.Warn("[ CHAT::FLOW ] "+perform,
 			slog.Int64("pid", c.UserID()),      // channel: schema@bot.profile (external)
 			slog.Int64("pdc", c.DomainID()),    // channel: primary domain component id
@@ -412,6 +404,7 @@ func (c chatFlowSelector) Record(host string, err error) error {
 	if err != nil {
 		// TODO: Resolve error type & change node if needed !
 	}
+
 	return nil
 }
 
@@ -428,16 +421,20 @@ func (chatFlowSelector) String() string {
 func (c *Channel) getPending() string {
 	c.mx.Lock()
 	defer c.mx.Unlock()
+
 	return c.pending
 }
 
 func (c *Channel) setPending(nextToken, lastToken string) bool {
 	c.mx.Lock()
 	defer c.mx.Unlock()
+
 	if lastToken != "*" && c.pending != lastToken {
 		return false
 	}
+
 	c.pending = nextToken
+
 	return true
 }
 
@@ -447,17 +444,19 @@ func (c *Channel) delPending(usedToken string) {
 
 // expose postback.code as a message.text if specified
 func flowMessage(message *chat.Message) *chat.Message {
-	postback := message.Postback
+	postback := message.GetPostback()
 	if postback.GetCode() == "" {
 		return message // original
 	}
-	if message.Text == postback.Code {
+
+	if message.GetText() == postback.GetCode() {
 		return message // nothing to change
 	}
 	// Here we need to send postback.code as a message.text
 	// due to flow.schema(bot) might react on code(s), not "text" !
 	message = proto.Clone(message).(*chat.Message)
-	message.Text = postback.Code
+	message.Text = postback.GetCode()
+
 	return message
 }
 
@@ -466,29 +465,31 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 	pending := c.getPending()
 	if pending == "" {
 		pending, err = c.Store.ReadConfirmation(c.ID)
-
 		if err != nil {
 			c.Log.Error("Failed to get {flow.recvMessage.token} from store",
 				"chat-id", c.ID, // channel: chat@workflow.schema.bot (internal)
 				"error", err,
 			)
+
 			return err
 		}
 	}
+
 	if pending == "" {
 		// FIXME: NO confirmation found for chat - means that we are not in {waitMessage} block ?
 		c.Log.Debug("[ CHAT::FLOW ] IDLE",
 			"chat-id", c.ID, // channel: chat@workflow.schema.bot (internal)
 			"conversation_id", c.ID,
 		)
+
 		return nil
 	}
 
 	c.Log.Debug("[ CHAT::FLOW ] Delivery",
 		"conversation_id", c.ID, // channel: chat@workflow.schema.bot (internal)
 		"confirmation_id", pending,
-		"msg.type", message.Type,
-		"msg.id", message.Id,
+		"msg.type", message.GetType(),
+		"msg.id", message.GetId(),
 	)
 	sendMessage := &bot.ConfirmationMessageRequest{
 		ConversationId: c.ID,
@@ -507,9 +508,7 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 			// callOptions ...
 			c.callOpts,
 		)
-
 	if err != nil {
-
 		re := errors.FromError(err)
 
 		switch re.Id {
@@ -525,7 +524,7 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 			_ = c.Store.DeleteConversationNode(c.ID)
 
 			c.Log.Warn(">>> RE-START! <<<",
-				slog.Int64("pid", c.UserID()), // recepient: schema@bot.profile (internal)
+				slog.Int64("pid", c.UserID()), // recipient: schema@bot.profile (internal)
 				slog.Int64("pdc", c.DomainID()),
 				slog.String("channel-id", c.ChatID()), // sender: originator user@bot.profile (external)
 				slog.String("cause", "grpc.chat.conversation.not_found"),
@@ -539,12 +538,12 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 			// confirmation not found: (possible) our cache doesn't correspond to the flow cache
 			// delete "pending" variable
 			c.delPending(pending)
+
 			return err
 		default:
-
 			c.Log.Error("SEND chat@bot", // TO: workflow
 				slog.Int64("pdc", c.DomainID()),
-				slog.Int64("pid", c.UserID()),         // recepient: schema@bot.profile (internal)
+				slog.Int64("pid", c.UserID()),         // recipient: schema@bot.profile (internal)
 				slog.String("channel-id", c.ChatID()), // sender: originator user@bot.profile (external)
 				slog.String("error", re.Detail),
 			)
@@ -563,7 +562,6 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 
 // Start @workflow.Start(!) chat channel routine
 func (c *Channel) Start(message *chat.Message) error {
-
 	// c.Log.Debug("START Conversation",
 	// 	slog.String("conversation_id", c.ChatID()),
 	// 	slog.Int64("profile_id", c.UserID()),
@@ -573,7 +571,7 @@ func (c *Channel) Start(message *chat.Message) error {
 	// )
 
 	// const commandStart = "start"
-	//messageText := commandStart
+	// messageText := commandStart
 
 	// region: TEST PURPOSE ONLY !
 	var schemaId int64
@@ -581,13 +579,15 @@ func (c *Channel) Start(message *chat.Message) error {
 		schemaId, _ = strconv.ParseInt(c.Variables["flow"], 10, 64)
 		delete(c.Variables, "flow")
 		// REMOVE FOR PRODUCTION !
-		metadata := message.Variables
+		metadata := message.GetVariables()
 		if metadata == nil {
 			metadata = make(map[string]string, len(envars))
 		}
+
 		for key, val := range envars {
 			metadata[key] = val
 		}
+
 		message.Variables = metadata
 	}
 	// endregion: TEST PURPOSE ONLY !
@@ -596,8 +596,8 @@ func (c *Channel) Start(message *chat.Message) error {
 	debugCtx := []any{
 		"msg", wlog.DeferValue(func() slog.Value {
 			msg := []slog.Attr{
-				slog.Int64("id", message.Id),
-				slog.String("type", message.Type),
+				slog.Int64("id", message.GetId()),
+				slog.String("type", message.GetType()),
 			}
 			// if message.Text != "" || message.Type == "text" {
 			// 	msg = append(msg,
@@ -613,12 +613,13 @@ func (c *Channel) Start(message *chat.Message) error {
 		}),
 		"from", wlog.DeferValue(func() slog.Value {
 			fromChat := &c.Chat
-			fromUser := message.From
+			fromUser := message.GetFrom()
+
 			return slog.GroupValue(
 				slog.String("id", fromChat.ID),
 				slog.String("via", fmt.Sprintf("%d@%s", c.ProfileID, fromChat.ServiceHost.String)),
-				slog.String("user", fromUser.Channel+":"+fromUser.Contact),
-				slog.String("title", fromUser.FirstName),
+				slog.String("user", fromUser.GetChannel()+":"+fromUser.GetContact()),
+				slog.String("title", fromUser.GetFirstName()),
 			)
 		}),
 		"chat", wlog.DeferValue(func() slog.Value {
@@ -642,7 +643,6 @@ func (c *Channel) Start(message *chat.Message) error {
 	)
 
 	start := &bot.StartRequest{
-
 		ConversationId: c.ChatID(),
 		DomainId:       c.DomainID(),
 		// FIXME: why flow_manager need to know about some external chat-bot profile identity ?
@@ -693,9 +693,7 @@ func (c *Channel) Start(message *chat.Message) error {
 		// callOptions
 		c.callOpts,
 	)
-
 	if err != nil {
-
 		c.Log.Log(
 			context.TODO(), slog.LevelError,
 			"[ CHAT::FLOW ] START error",
@@ -703,7 +701,6 @@ func (c *Channel) Start(message *chat.Message) error {
 		)
 
 		return err
-
 	}
 
 	// var re *errors.Error
@@ -741,7 +738,6 @@ func (c *Channel) Start(message *chat.Message) error {
 }
 
 func (c *Channel) startUser(message *chat.Message, userToID int64) error {
-
 	c.Log.Debug("START Conversation",
 		slog.String("conversation_id", c.ChatID()),
 		slog.Int64("user_id", userToID),
@@ -751,10 +747,9 @@ func (c *Channel) startUser(message *chat.Message, userToID int64) error {
 	)
 
 	// const commandStart = "start"
-	//messageText := commandStart
+	// messageText := commandStart
 
 	start := &bot.StartRequest{
-
 		ConversationId: c.ChatID(),
 		DomainId:       c.DomainID(),
 		// FIXME: why flow_manager need to know about some external chat-bot profile identity ?
@@ -803,14 +798,12 @@ func (c *Channel) startUser(message *chat.Message, userToID int64) error {
 		// callOptions
 		c.callOpts,
 	)
-
 	if err != nil {
 		c.Log.Error("Failed to /start chat@bot routine",
 			slog.Any("error", err),
 		)
 
 		return err
-
 	}
 
 	// var re *errors.Error
@@ -851,7 +844,6 @@ func (c *Channel) startUser(message *chat.Message, userToID int64) error {
 
 // Close .this channel @workflow.Break(!)
 func (c *Channel) Close(cause string) error {
-
 	_, err := c.Agent.Break(
 		// cancellation context
 		context.TODO(),
@@ -863,9 +855,7 @@ func (c *Channel) Close(cause string) error {
 		// callOptions ...
 		c.callOpts,
 	)
-
 	// var re *errors.Error
-
 	if err != nil {
 		re := errors.FromError(err)
 		switch re.Id {
@@ -875,10 +865,8 @@ func (c *Channel) Close(cause string) error {
 			// return nil // no matter !
 
 		default:
-
 			return re // Failure !
 		}
-
 	} // else {
 	// 	re = chatFlowError(res.GetError())
 	// }
@@ -918,7 +906,6 @@ func (c *Channel) Close(cause string) error {
 
 // BreakBridge .this channel @workflow.BreakBridge(!)
 func (c *Channel) BreakBridge(cause BreakBridgeCause) error {
-
 	_, err := c.Agent.BreakBridge(
 		// cancellation context
 		context.TODO(),
@@ -930,7 +917,6 @@ func (c *Channel) BreakBridge(cause BreakBridgeCause) error {
 		// callOptions
 		c.callOpts,
 	)
-
 	if err != nil {
 		re := errors.FromError(err)
 		switch re.Id {
@@ -941,10 +927,8 @@ func (c *Channel) BreakBridge(cause BreakBridgeCause) error {
 			// that run .this chat session - was stopped !
 
 		default:
-
 			return re // Failure !
 		}
-
 	} // else {
 	// 	re = chatFlowError(res.GetError())
 	// }
@@ -976,8 +960,7 @@ func (c *Channel) BreakBridge(cause BreakBridgeCause) error {
 }
 
 func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error {
-
-	chatFromID := originator.Chat.ID
+	chatFromID := originator.ID
 	// Stop current workflow schema routine on this c channel.
 	err := c.Close("transfer") // workflow@Break()
 	if err != nil {
@@ -994,6 +977,7 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 		date, chatFromID, userToID,
 	)
 	xferFull := xferNext
+
 	xferThis := c.Variables["xfer"]
 	if xferThis != "" {
 		xferFull = strings.Join(
@@ -1002,25 +986,23 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 			[]string{xferThis, xferNext}, ";",
 		)
 	}
+
 	if c.Variables == nil {
 		c.Variables = make(map[string]string)
 	}
+
 	c.Variables["xfer"] = xferFull
 	// schemaThisID := c.Variables["flow"]
 	// c.Variables["flow"] = strconv.FormatInt(schemaToID, 10)
 	// Start NEW workflow schema routine within this c channel.
 	user := originator.User
-	
+
 	err = c.startUser(&chat.Message{
-		Id:   0,
-		Type: "xfer",
-		Text: "transfer",
-		Variables: map[string]string{
-			// "flow": strconv.FormatInt(schemaToID, 10),
-			"xfer": xferNext,
-		},
+		Id:        0,
+		Type:      "xfer",
+		Text:      "transfer",
+		Variables: map[string]string{"xfer": xferNext},
 		CreatedAt: date,
-		// originator.Chat.User
 		From: &chat.Account{
 			Id:        user.ID,
 			Channel:   user.Channel,
@@ -1031,7 +1013,6 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 		},
 	}, userToID,
 	)
-
 	if err != nil {
 		// Restore current state
 		c.Variables["xfer"] = xferThis
@@ -1041,6 +1022,7 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 
 	// Save/Update chat.(conversation).variables changes ...
 	varsToSave := make(map[string]string)
+
 	if c.Variables != nil {
 		for key, val := range c.Variables {
 			varsToSave[key] = val
@@ -1086,7 +1068,7 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 		return err
 	}
 
-	c.Log.Info(">>>>> TRANSFERED <<<<<",
+	c.Log.Info(">>>>> TRANSFERRED <<<<<",
 		slog.Int64("pdc", c.DomainID()),
 		slog.Int64("pid", c.UserID()),
 		slog.String("host", c.Host),
@@ -1102,8 +1084,8 @@ func (c *Channel) TransferToUser(originator *app.Channel, userToID int64) error 
 // originator => Who(Operator!) started the XFER action (disconnected)
 // schemaToID => NEW schema to run
 func (c *Channel) TransferToSchema(originator *app.Channel, schemaToID int64) error {
+	chatFromID := originator.ID
 
-	chatFromID := originator.Chat.ID
 	// Stop current workflow schema routine on this c channel.
 	err := c.Close("transfer") // workflow@Break()
 	if err != nil {
@@ -1124,6 +1106,7 @@ func (c *Channel) TransferToSchema(originator *app.Channel, schemaToID int64) er
 		date, chatFromID, schemaToID,
 	)
 	xferFull := xferNext
+
 	xferThis := c.Variables["xfer"]
 	if xferThis != "" {
 		xferFull = strings.Join(
@@ -1132,14 +1115,18 @@ func (c *Channel) TransferToSchema(originator *app.Channel, schemaToID int64) er
 			[]string{xferThis, xferNext}, ";",
 		)
 	}
+
 	if c.Variables == nil {
 		c.Variables = make(map[string]string)
 	}
+
 	c.Variables["xfer"] = xferFull
+
 	schemaThisID := c.Variables["flow"]
 	if schemaThisID != "" && c.Variables["old_flow"] == "" {
 		c.Variables["old_flow"] = schemaThisID
 	}
+
 	schemaNextID := strconv.FormatInt(schemaToID, 10)
 	c.Variables["flow"] = schemaNextID
 	// Start NEW workflow schema routine within this c channel.
@@ -1164,22 +1151,25 @@ func (c *Channel) TransferToSchema(originator *app.Channel, schemaToID int64) er
 			Username:  user.UserName,
 		},
 	})
-
 	if err != nil {
 		// Restore current state
 		c.Variables["xfer"] = xferThis
 		c.Variables["flow"] = schemaThisID
+
 		return err
 	}
 
 	// Save/Update chat.(conversation).variables changes ...
 	varsToSave := make(map[string]string)
+
 	if c.Variables != nil {
 		for key, val := range c.Variables {
 			varsToSave[key] = val
 		}
 	}
+
 	varsToSave["flow"] = schemaNextID
+
 	varsToSave["xfer"] = xferFull
 	if schemaThisID != "" {
 		varsToSave["old_flow"] = schemaThisID
@@ -1196,36 +1186,11 @@ func (c *Channel) TransferToSchema(originator *app.Channel, schemaToID int64) er
 		)
 	}
 
-	// _, err := c.Agent.TransferChatPlan(
-	// 	// cancellation context
-	// 	context.TODO(),
-	// 	// request
-	// 	&bot.TransferChatPlanRequest{
-	// 		ConversationId: c.ChatID(),
-	// 		PlanId: int32(schemaToID),
-	// 	},
-	// 	// callOptions
-	// 	c.sendOptions,
-
-	// )
-
 	if err != nil {
-		// re := errors.FromError(err)
-		// switch re.Id {
-		// case errnoSessionNotFound: // Conversation xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx not found
-		// 	// NOTE: got Not Found ! make idempotent !
-		// 	return nil // FIXME: no matter !
-		// 	// Affected ON .LeaveConversation, after .workflow service,
-		// 	// that run .this chat session - was stopped !
-
-		// default:
-
-		// 	return re // Failure !
-		// }
 		return err
 	}
 
-	c.Log.Info(">>>>> TRANSFERED <<<<<",
+	c.Log.Info(">>>>> TRANSFERRED <<<<<",
 		slog.Int64("pdc", c.DomainID()),
 		slog.Int64("pid", c.UserID()),
 		slog.String("host", c.Host),
