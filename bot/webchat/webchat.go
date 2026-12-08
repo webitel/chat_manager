@@ -382,7 +382,7 @@ func New(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 	}
 
 	if s, ok := profile["captcha"]; ok && s != "" {
-		svhost.Captcha, err = NewRecaptchaHandler(s)
+		svhost.Captcha, err = NewRecaptchaHandler(s, agent.Log)
 		if err != nil {
 			return nil, errors.Wrap(err, "[captcha_creation]: %s")
 		}
