@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 var errVerificationFailed = errors.New("verification failed")
@@ -15,6 +16,7 @@ var errVerificationFailed = errors.New("verification failed")
 const (
 	DefaultThreshold = 0.5
 	RecaptchaURL     = "https://www.google.com/recaptcha/api/siteverify"
+	RecaptchaTimeout = 5 * time.Second
 )
 
 //var googleErrors = map[string]string{
@@ -29,6 +31,7 @@ const (
 type RecaptchaHandler struct {
 	setting *RecaptchaSettings
 	log     *slog.Logger
+	client  *http.Client
 }
 
 type RecaptchaSettings struct {
@@ -74,7 +77,11 @@ func NewRecaptchaHandler(settings string, log *slog.Logger) (CaptchaHandler, err
 		return nil, err
 	}
 
-	return &RecaptchaHandler{setting: &recatpchaSetting, log: log}, nil
+	return &RecaptchaHandler{
+		setting: &recatpchaSetting,
+		log:     log,
+		client: &http.Client{Timeout: RecaptchaTimeout},
+	}, nil
 }
 
 func (h *RecaptchaHandler) Enabled() bool {
@@ -98,7 +105,7 @@ func (h *RecaptchaHandler) HandleCaptcha(rsp http.ResponseWriter, req *http.Requ
 	params.Add("response", response)
 	params.Add("remoteip", remoteip)
 
-	googleReq, err := http.NewRequest(http.MethodPost, RecaptchaURL, strings.NewReader(params.Encode()))
+	googleReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, RecaptchaURL, strings.NewReader(params.Encode()))
 	if err != nil {
 		h.log.Error("captcha: can't create Google request", slog.Any("error", err))
 		returnErrorToResp(rsp, http.StatusInternalServerError, errVerificationFailed)
@@ -107,7 +114,7 @@ func (h *RecaptchaHandler) HandleCaptcha(rsp http.ResponseWriter, req *http.Requ
 
 	googleReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	googleResp, err := http.DefaultClient.Do(googleReq)
+	googleResp, err := h.client.Do(googleReq)
 	if err != nil {
 		h.log.Error("captcha: request to Google failed", slog.Any("error", err))
 		returnErrorToResp(rsp, http.StatusInternalServerError, errVerificationFailed)
@@ -122,7 +129,8 @@ func (h *RecaptchaHandler) HandleCaptcha(rsp http.ResponseWriter, req *http.Requ
 	}
 
 	if !googleOutput.Success { // error from google side
-		returnErrorToResp(rsp, http.StatusBadRequest, errors.New(strings.Join(googleOutput.ErrorCodes, ";")))
+		h.log.Warn("captcha: Google rejected verification", slog.Any("error_codes", googleOutput.ErrorCodes))
+		returnErrorToResp(rsp, http.StatusBadRequest, errVerificationFailed)
 		return
 	}
 
