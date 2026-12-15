@@ -54,6 +54,11 @@ type Client struct {
 	proofs  map[string]string // map[access_token]appsecret_proof
 }
 
+func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	res, err := c.Client.Do(req)
+	return res, bot.RedactURLError(err)
+}
+
 func (c *Client) requestForm(params url.Values, accessToken string) url.Values {
 
 	if params == nil {
@@ -449,7 +454,7 @@ func (c *Client) introspect(accessToken string) (map[string]interface{}, error) 
 		return nil, err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +569,7 @@ func (c *Client) getChat(page *Page, psid string) (conn *Chat, err error) {
 		return nil, err
 	}
 
-	rsp, re := c.Client.Do(req)
+	rsp, re := c.Do(req)
 
 	if err = re; err != nil {
 		return nil, err
