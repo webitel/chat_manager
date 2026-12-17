@@ -97,7 +97,7 @@ func MarkupV2(src []*v1.Buttons) (*v2.ReplyMarkup, error) {
 				}
 				PK = *dst.Type.(*v2.Button_Share)
 			case "url":
-				nav, re := url.ParseRequestURI(src.Url)
+				nav, re := url.Parse(src.GetUrl())
 				if err = re; err != nil {
 					err = errors.BadRequest(
 						"messages.keyboard.button.url.invalid",
@@ -105,10 +105,11 @@ func MarkupV2(src []*v1.Buttons) (*v2.ReplyMarkup, error) {
 					)
 					return nil, err
 				}
-				if !nav.IsAbs() {
+
+				if !isWebURL(nav) {
 					err = errors.BadRequest(
 						"messages.keyboard.button.url.invalid",
-						"keyboard: absolute URL required; scheme: missing",
+						"keyboard: absolute http(s) URL required",
 					)
 					return
 				}
@@ -123,7 +124,7 @@ func MarkupV2(src []*v1.Buttons) (*v2.ReplyMarkup, error) {
 				dst = &v2.Button{
 					Text: caption,
 					Type: &v2.Button_Url{
-						Url: nav.String(), // REQUIRE: request URL
+						Url: nav.String(), // escaped form, unlike the link sent
 					},
 				}
 				PK = v2.Button_Url{Url: caption}
