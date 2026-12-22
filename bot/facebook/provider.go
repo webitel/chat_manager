@@ -1195,7 +1195,7 @@ func (c *Client) SubscribeObjects(ctx context.Context, uri string) error {
 			return err
 		}
 
-		rsp, err := c.Client.Do(req)
+		rsp, err := c.Do(req)
 
 		if err != nil {
 			return err
@@ -1573,7 +1573,7 @@ func (c *Client) Deregister(ctx context.Context) error {
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return err

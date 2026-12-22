@@ -121,7 +121,7 @@ func (c *Client) fetchInstagramPages(ctx context.Context, accessUserToken string
 	// Authorize GraphAPI Request
 	req.Header.Add("Authorization", "Bearer "+accessUserToken)
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return nil, err
@@ -194,7 +194,7 @@ func (c *Client) getInstagramPages(token *oauth2.Token) (*UserAccounts, error) {
 		return nil, err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -731,7 +731,7 @@ func (c *Client) fetchIGMedia(ctx context.Context, account *Page, media *IGMedia
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
@@ -851,7 +851,7 @@ func (c *Client) fetchIGComment(ctx context.Context, account *Page, comment *IGC
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
@@ -939,7 +939,7 @@ func (c *Client) fetchIGMentionMedia(ctx context.Context, account *Page, media *
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
@@ -1030,7 +1030,7 @@ func (c *Client) fetchIGMentionComment(ctx context.Context, account *Page, comme
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
@@ -1082,7 +1082,7 @@ func (c *Client) getIGComment(ctx context.Context, account *Page, commentId stri
 		return nil, err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}

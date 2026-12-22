@@ -490,7 +490,7 @@ func (c *Client) inspectToken(token *oauth2.Token) (*AccessToken, error) {
 		return nil, err
 	}
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 
 	if err != nil {
 		return nil, err
@@ -651,7 +651,7 @@ func (c *Client) unsubscribeWhatsAppBusinessAccounts(ctx context.Context, accoun
 		"Bearer "+accessToken,
 	)
 	// PERFORM GraphAPI POST Batch request
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +799,7 @@ func (c *Client) subscribeWhatsAppBusinessAccounts(ctx context.Context, accounts
 		return nil, err
 	}
 	// PERFORM GraphAPI Batch request
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -934,7 +934,7 @@ func (c *Client) fetchWhatsAppBusinessAccountsDeprecated(ctx context.Context, WA
 	// Authorize GraphAPI Request
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 
 	if err != nil {
 		return nil, err
@@ -1051,7 +1051,7 @@ func (c *Client) fetchWhatsAppBusinessAccountsLegacy(ctx context.Context, WABAID
 	}
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -2119,7 +2119,7 @@ func (c *Client) whatsAppRetrieveMediaURL(ctx context.Context, media *whatsapp.D
 
 	req.Header.Set("Authorization", "Bearer "+c.whatsApp.AccessToken)
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 
 	if err != nil {
 		return err
@@ -2844,7 +2844,7 @@ func (c *Client) whatsAppSendMessage(ctx context.Context, sender *whatsapp.Whats
 	req.Header.Set("Authorization", "Bearer "+c.whatsApp.AccessToken)
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
