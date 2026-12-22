@@ -81,7 +81,7 @@ func (c *session) init() {
 			// ReconnectionBackoff: backoff.WithMaxRetries(),
 			UpdateHandler: telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {
 				if debug {
-					c.App.Gateway.Log.Debug("telegram/app.update",
+					c.App.Log.Debug("telegram/app.update",
 						slog.Int("app_id", c.App.apiId),
 						slog.String("update", fmt.Sprintf("%T", u)),
 					)

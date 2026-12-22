@@ -19,7 +19,7 @@ func traceMiddleware(app *app) telegram.MiddlewareFunc {
 			err := next.Invoke(ctx, input, output)
 			elapsed := time.Since(start).Round(time.Millisecond)
 
-			app.Gateway.Log.Debug("telegram/app.invoke",
+			app.Log.Debug("telegram/app.invoke",
 				slog.Int("app_id", app.apiId),
 				slog.String("request", fmt.Sprintf("%T", input)),
 				slog.Duration("elapsed", elapsed),
