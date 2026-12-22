@@ -4,14 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
+
+var errVerificationFailed = errors.New("verification failed")
 
 const (
 	DefaultThreshold = 0.5
 	RecaptchaURL     = "https://www.google.com/recaptcha/api/siteverify"
+	RecaptchaTimeout = 5 * time.Second
 )
 
 //var googleErrors = map[string]string{
@@ -25,6 +30,8 @@ const (
 
 type RecaptchaHandler struct {
 	setting *RecaptchaSettings
+	log     *slog.Logger
+	client  *http.Client
 }
 
 type RecaptchaSettings struct {
@@ -59,7 +66,7 @@ func (r *RecaptchaSettings) Normalize() error {
 	return nil
 }
 
-func NewRecaptchaHandler(settings string) (CaptchaHandler, error) {
+func NewRecaptchaHandler(settings string, log *slog.Logger) (CaptchaHandler, error) {
 	var recatpchaSetting RecaptchaSettings
 	err := json.Unmarshal([]byte(settings), &recatpchaSetting)
 	if err != nil {
@@ -69,7 +76,12 @@ func NewRecaptchaHandler(settings string) (CaptchaHandler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &RecaptchaHandler{setting: &recatpchaSetting}, nil
+
+	return &RecaptchaHandler{
+		setting: &recatpchaSetting,
+		log:     log,
+		client: &http.Client{Timeout: RecaptchaTimeout},
+	}, nil
 }
 
 func (h *RecaptchaHandler) Enabled() bool {
@@ -86,34 +98,39 @@ func (h *RecaptchaHandler) HandleCaptcha(rsp http.ResponseWriter, req *http.Requ
 	response := req.URL.Query().Get("response")
 	remoteip := req.URL.Query().Get("remoteip")
 
-	rawUrl, _ := url.Parse(RecaptchaURL)
-	params := rawUrl.Query()
 	defer req.Body.Close()
 
+	params := url.Values{}
 	params.Add("secret", h.setting.Secret)
 	params.Add("response", response)
 	params.Add("remoteip", remoteip)
-	rawUrl.RawQuery = params.Encode()
-	googleReq, err := http.NewRequest("POST", rawUrl.String(), nil)
+
+	googleReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, RecaptchaURL, strings.NewReader(params.Encode()))
 	if err != nil {
-		returnErrorToResp(rsp, http.StatusInternalServerError, errors.New(fmt.Sprintf("can't create Google request (%s)", err.Error())))
+		h.log.Error("captcha: can't create Google request", slog.Any("error", err))
+		returnErrorToResp(rsp, http.StatusInternalServerError, errVerificationFailed)
 		return
 	}
 
-	googleResp, err := http.DefaultClient.Do(googleReq)
+	googleReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	googleResp, err := h.client.Do(googleReq)
 	if err != nil {
-		returnErrorToResp(rsp, http.StatusInternalServerError, errors.New(fmt.Sprintf("request to Google failed (%s)", err.Error())))
+		h.log.Error("captcha: request to Google failed", slog.Any("error", err))
+		returnErrorToResp(rsp, http.StatusInternalServerError, errVerificationFailed)
 		return
 	}
 	defer googleResp.Body.Close()
 	err = json.NewDecoder(googleResp.Body).Decode(&googleOutput)
 	if err != nil {
-		returnErrorToResp(rsp, http.StatusInternalServerError, errors.New(fmt.Sprintf("can't unmarshal google response (%s)", err.Error())))
+		h.log.Error("captcha: can't unmarshal Google response", slog.Any("error", err), slog.Int("status", googleResp.StatusCode))
+		returnErrorToResp(rsp, http.StatusInternalServerError, errVerificationFailed)
 		return
 	}
 
 	if !googleOutput.Success { // error from google side
-		returnErrorToResp(rsp, http.StatusBadRequest, errors.New(strings.Join(googleOutput.ErrorCodes, ";")))
+		h.log.Warn("captcha: Google rejected verification", slog.Any("error_codes", googleOutput.ErrorCodes))
+		returnErrorToResp(rsp, http.StatusBadRequest, errVerificationFailed)
 		return
 	}
 
