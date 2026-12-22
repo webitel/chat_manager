@@ -80,11 +80,10 @@ func (c *session) init() {
 			// NoUpdates:      true,      // we subscribe for updates manualy
 			// ReconnectionBackoff: backoff.WithMaxRetries(),
 			UpdateHandler: telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {
-				// Print all incoming updates.
 				if debug {
-					fmt.Printf("tg://app%d:%s\n→ %s\n",
-						c.App.apiId, c.App.apiHash,
-						formatObject(u),
+					c.App.Log.Debug("telegram/app.update",
+						slog.Int("app_id", c.App.apiId),
+						slog.String("update", fmt.Sprintf("%T", u)),
 					)
 				}
 				return handler.Handle(ctx, u)
@@ -174,9 +173,7 @@ func (c *session) init() {
 
 	if debug {
 		options.Middlewares = append(
-			options.Middlewares, prettyMiddleware(
-				fmt.Sprintf("tg://app%d:%s", c.App.apiId, c.App.apiHash),
-			),
+			options.Middlewares, traceMiddleware(c.App),
 		)
 	}
 
