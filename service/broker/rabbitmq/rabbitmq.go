@@ -5,6 +5,8 @@ package rabbitmq
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -314,9 +316,12 @@ func (r *rbroker) String() string {
 	return "rabbitmq"
 }
 
+// Address returns the address without the password: go-micro writes it to the log.
 func (r *rbroker) Address() string {
 	if len(r.addrs) > 0 {
-		return r.addrs[0]
+		if u, err := url.Parse(r.addrs[0]); err == nil {
+			return strings.Replace(u.Redacted(), "xxxxx", "***", 1)
+		}
 	}
 	return ""
 }
