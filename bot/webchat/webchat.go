@@ -1242,7 +1242,7 @@ type webChatInfo struct {
 func (c *WebChatBot) join(client *webChat, conn *websocket.Conn) {
 
 	chatID := client.ChatID
-	primary := len(client.conn) == 0
+	primary := true
 	// PUSH: chatInfo !
 	posted := client.post(func() {
 		// build
@@ -1568,9 +1568,15 @@ func (c *webChat) writePump() {
 	// Must be less than c.Bot.ReadTimeout.
 	pingInterval := (c.Bot.ReadTimeout * 9) / 10
 	pingTracker := time.NewTicker(pingInterval)
+	// Close the chat when it stays with no connections for c.Bot.ReadTimeout.
+	leaveTimer := time.NewTimer(c.Bot.ReadTimeout)
+	leaveTimer.Stop()
+
+	var leave <-chan time.Time
 
 	defer func() {
 		pingTracker.Stop()
+		leaveTimer.Stop()
 		// // c.Conn.Close()
 		// for _, conn := range c.conn {
 		// 	conn.Close()
@@ -1648,19 +1654,24 @@ func (c *webChat) writePump() {
 					)
 				}
 			}
-			// Next PING: no connections !..
-			// Force close this chat !
-			if len(c.conn) == 0 {
-				// _ = c.Channel.Close()
-				// go c.Channel.Close()
-				// continue // Gracefully shutdown this chat room !
-				c.closed = true
-				break // select
-			}
+
+		case <-leave:
+			c.closed = true
 		}
 
 		if c.closed && len(c.conn) == 0 {
 			break // for
+		}
+
+		if len(c.conn) == 0 {
+			if leave == nil {
+				leaveTimer.Reset(c.Bot.ReadTimeout)
+				leave = leaveTimer.C
+			}
+		} else if leave != nil {
+			leaveTimer.Stop()
+
+			leave = nil
 		}
 	}
 }
