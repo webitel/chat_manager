@@ -417,7 +417,7 @@ func (c *CustomGateway) WebHook(reply http.ResponseWriter, notice *http.Request)
 
 		c.Gateway.Log.Error("custom/bot.hashCheck",
 			slog.String("suspicious", suspiciousHash),
-			slog.Any("error", goerr.New(fmt.Sprintf("wrong hash for the webhook, provided - %s", suspiciousHash))),
+			slog.Any("error", fmt.Errorf("wrong hash for the webhook, provided - %s", suspiciousHash)),
 		)
 		returnErrorToResp(reply, http.StatusForbidden, nil)
 		return
