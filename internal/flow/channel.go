@@ -475,14 +475,13 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 		}
 	}
 
-	if pending == "" {
-		// FIXME: NO confirmation found for chat - means that we are not in {waitMessage} block ?
+	// no recvMessage token: flow is busy or has lost the conversation, the delivery below tells which
+	idle := pending == ""
+	if idle {
 		c.Log.Debug("[ CHAT::FLOW ] IDLE",
 			"chat-id", c.ID, // channel: chat@workflow.schema.bot (internal)
 			"conversation_id", c.ID,
 		)
-
-		return nil
 	}
 
 	c.Log.Debug("[ CHAT::FLOW ] Delivery",
@@ -535,6 +534,9 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 
 			return err // break
 		case errConfirmationNotFound:
+			if idle {
+				return nil // flow runs the conversation, it just does not wait for a message
+			}
 			// confirmation not found: (possible) our cache doesn't correspond to the flow cache
 			// delete "pending" variable
 			c.delPending(pending)
@@ -547,6 +549,10 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 				slog.String("channel-id", c.ChatID()), // sender: originator user@bot.profile (external)
 				slog.String("error", re.Detail),
 			)
+		}
+
+		if idle {
+			return nil // the message is kept, as before, when flow can not be asked
 		}
 
 		return re // errors.New(re.Error.Message)
