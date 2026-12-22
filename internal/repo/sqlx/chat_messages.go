@@ -2366,7 +2366,6 @@ func (ctx contactChatMessagesQuery) scanRows(rows *sql.Rows, req *app.SearchOpti
 			return chatPeers[e]
 		}
 		getChat = func(chatId UUID) *chat {
-			fmt.Printf("%x", chatId)
 			var e, n = 0, len(chats)
 			for ; e < n && !equalUUID(chatId, chats[e].id); e++ {
 				// lookup: match by original chat( id: uuid! )
