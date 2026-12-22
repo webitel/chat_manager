@@ -152,7 +152,7 @@ func connect(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 	}
 
 	log := agent.Log.With(
-		slog.String("tg", fmt.Sprintf("/app%d:%s", apiId, apiHash)),
+		slog.String("tg", fmt.Sprintf("/app%d", apiId)),
 	)
 
 	agent.Log = log
