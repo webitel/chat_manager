@@ -14,6 +14,7 @@ import (
 
 	vk "github.com/SevereCloud/vksdk/v2/api"
 	"github.com/SevereCloud/vksdk/v2/object"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/micro/micro/v3/service/errors"
 	pbbot "github.com/webitel/chat_manager/api/proto/bot"
 	pbchat "github.com/webitel/chat_manager/api/proto/chat"
@@ -23,6 +24,8 @@ import (
 const (
 	provider = "vk"
 	hookName = "webitel_webhook"
+	// senders come from the webhook payload, so their number must be bounded
+	contactsCacheSize = 4096
 )
 
 func init() {
@@ -35,7 +38,8 @@ type VKBot struct {
 	BotApi   *vk.VK
 	serverId int64
 	creds    *VKCreds
-	contacts map[int64]*bot.Account
+	// contacts caches VK user profiles by user ID (from_id); safe for concurrent webhooks
+	contacts *lru.Cache[int64, bot.Account]
 }
 
 type VKCreds struct {
@@ -113,10 +117,15 @@ func NewVkBot(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) {
 		botAPI.Client = httpClient
 	}
 
+	contacts, err := lru.New[int64, bot.Account](contactsCacheSize)
+	if err != nil {
+		return nil, err
+	}
+
 	return &VKBot{
 		Gateway:  agent,
 		BotApi:   botAPI,
-		contacts: make(map[int64]*bot.Account),
+		contacts: contacts,
 		creds:    credentials,
 	}, nil
 }
@@ -582,31 +591,29 @@ func (c *VKBot) GetUser(userId int64, fields ...string) (*object.UsersUser, erro
 func (c *VKBot) getChannel(ctx context.Context, message *Message) (*bot.Channel, error) {
 
 	chatId := strconv.FormatInt(message.PeerId, 10)
-	contact := c.contacts[message.FromId]
 
-	if contact == nil {
+	contact, ok := c.contacts.Get(message.FromId)
+	if !ok {
 		user, err := c.GetUser(message.FromId)
 		if err != nil {
 			return nil, err
 		}
-		contact = &bot.Account{
 
-			ID: 0, // LOOKUP
-
-			Channel: "vk",
-			Contact: chatId,
-
+		contact = bot.Account{
+			ID:        0, // LOOKUP
+			Channel:   provider,
 			FirstName: user.FirstName,
 			LastName:  user.LastName,
-
-			Username: user.Nickname,
+			Username:  user.Nickname,
 		}
-		// processed
-		c.contacts[message.PeerId] = contact
+		c.contacts.Add(message.FromId, contact)
 	}
+	// contact is a copy: the same user may write to several chats,
+	// and GetChannel sets the ID of the chat's client on it
+	contact.Contact = chatId
 
 	return c.Gateway.GetChannel(
-		ctx, chatId, contact,
+		ctx, chatId, &contact,
 	)
 }
 
