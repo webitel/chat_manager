@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"mime"
@@ -87,11 +88,12 @@ func (c *Client) WebhookVerification(rsp http.ResponseWriter, req *http.Request)
 		if verifyTokenMatch(c.webhook.Token, req.Form.Get("hub.verify_token")) {
 			// SUCCEED
 			// The challenge is echoed from the request: never let a browser render it as HTML.
+			// Meta sends a number, so escaping does not change a genuine challenge.
 			header := rsp.Header()
 			header.Set("Content-Type", "text/plain; charset=utf-8")
 			header.Set("X-Content-Type-Options", "nosniff")
 			rsp.WriteHeader(http.StatusOK)
-			_, _ = rsp.Write([]byte(req.Form.Get("hub.challenge")))
+			_, _ = rsp.Write([]byte(html.EscapeString(req.Form.Get("hub.challenge"))))
 
 			c.Log.Info("WEBHOOK: VERIFIED",
 				slog.String("uri", uri),
