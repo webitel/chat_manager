@@ -5,8 +5,6 @@ type WebHook struct {
 	URL string
 	// Verify token string
 	Token string
-	// Subscribe challenge token
-	Verified string
 
 	Subscriptions
 }

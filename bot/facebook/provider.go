@@ -1095,7 +1095,6 @@ func (c *Client) SubscribeObjects(ctx context.Context, uri string) error {
 	webhook := &c.webhook
 	webhook.URL = uri
 	webhook.Token = RandomBase64String(64)
-	webhook.Verified = ""
 
 	var (
 		// Request Template
@@ -1608,7 +1607,6 @@ func (c *Client) Deregister(ctx context.Context) error {
 	webhook := &c.webhook
 	webhook.URL = ""
 	webhook.Token = ""
-	webhook.Verified = ""
 
 	return nil
 }
