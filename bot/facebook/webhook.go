@@ -3,6 +3,7 @@ package facebook
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -52,6 +53,13 @@ func IsWebhookVerification(req url.Values) bool {
 	// return query.Get("hub.verify_token") != ""
 }
 
+// verifyTokenMatch reports whether the given token equals the stored one.
+// An empty stored token (never subscribed or unsubscribed) matches nothing.
+func verifyTokenMatch(stored, given string) bool {
+	return stored != "" &&
+		subtle.ConstantTimeCompare([]byte(stored), []byte(given)) == 1
+}
+
 // https://developers.facebook.com/docs/messenger-platform/webhook#setup
 func (c *Client) WebhookVerification(rsp http.ResponseWriter, req *http.Request) {
 
@@ -76,13 +84,14 @@ func (c *Client) WebhookVerification(rsp http.ResponseWriter, req *http.Request)
 	switch req.Form.Get("hub.mode") {
 	case "subscribe":
 
-		hook := &c.webhook
-		// TESTS PURPOSE !!! Uncomment for production !
-		if req.Form.Get("hub.verify_token") == hook.Token {
+		if verifyTokenMatch(c.webhook.Token, req.Form.Get("hub.verify_token")) {
 			// SUCCEED
-			hook.Verified = req.Form.Get("hub.challenge")
+			// The challenge is echoed from the request: never let a browser render it as HTML.
+			header := rsp.Header()
+			header.Set("Content-Type", "text/plain; charset=utf-8")
+			header.Set("X-Content-Type-Options", "nosniff")
 			rsp.WriteHeader(http.StatusOK)
-			_, _ = rsp.Write([]byte(hook.Verified))
+			_, _ = rsp.Write([]byte(req.Form.Get("hub.challenge")))
 
 			c.Log.Info("WEBHOOK: VERIFIED",
 				slog.String("uri", uri),
