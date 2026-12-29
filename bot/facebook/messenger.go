@@ -194,7 +194,7 @@ func (c *Client) getSubscribedFields(token *oauth2.Token, pages []*Page) error {
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return err
@@ -294,7 +294,7 @@ func (c *Client) fetchFacebookAccountPagesLegacy(ctx context.Context, userToken 
 	}
 	req.Header.Add("Authorization", "Bearer "+userToken)
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +414,7 @@ func (c *Client) getMessengerPages(userToken *oauth2.Token) (*UserAccounts, erro
 		return nil, err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -555,7 +555,7 @@ func (c *Client) subscribePages(pages []*Page, fields []string) error {
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return err
@@ -699,7 +699,7 @@ func (c *Client) unsubscribePages(pages []*Page) error {
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return err

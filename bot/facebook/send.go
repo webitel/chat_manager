@@ -51,7 +51,7 @@ func (c *Client) Send(from *Page, send *messenger.SendRequest) (mid string, err 
 
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 	if err != nil {
 		// Failed to send GraphAPI HTTP Request
 		return "", err

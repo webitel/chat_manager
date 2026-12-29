@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +37,7 @@ func init() {
 type CustomGateway struct {
 	*bot.Gateway
 	params   *CustomBotParameters
+	client   bot.RedactedClient
 	contacts map[string]*bot.Account
 	// closeQueue is the storage of chatIds for the sync of the webhook and send notify close events.
 	//
@@ -104,31 +104,6 @@ func NewCustomGateway(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) 
 	if err != nil {
 		return nil, err
 	}
-	var (
-		httpClient *http.Client
-	)
-
-	trace := metadata["trace"]
-	if on, _ := strconv.ParseBool(trace); on {
-		var transport http.RoundTripper
-		if httpClient != nil {
-			transport = httpClient.Transport
-		}
-		if transport == nil {
-			transport = http.DefaultTransport
-		}
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  true,
-		}
-		if httpClient == nil {
-			httpClient = &http.Client{
-				Transport: transport,
-			}
-		} else {
-			httpClient.Transport = transport
-		}
-	}
 
 	//cache := lru.NewLRU[string, []*Lookup](500, nil, time.Minute*10)
 	//if err != nil {
@@ -138,6 +113,7 @@ func NewCustomGateway(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) 
 	return &CustomGateway{
 		Gateway:    agent,
 		params:     parameters,
+		client:     bot.RedactedClient{Client: http.DefaultClient},
 		contacts:   make(map[string]*bot.Account),
 		closeQueue: make([]string, 0),
 		//broadcastEvents: cache,
@@ -315,7 +291,7 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 		if messageText != "" {
 			webhookMessage.Text = messageText
 			// Make the request model for the event
-			req, body, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
+			req, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
 			if err != nil {
 				c.Gateway.Log.Error("custom/bot.updateChatError",
 					slog.Any("error", err),
@@ -323,7 +299,8 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 				)
 				return errors.InternalServerError("custom.bot.send_notify.closed_type.construct_request.error", err.Error())
 			}
-			rsp, err := http.DefaultClient.Do(req)
+
+			rsp, err := c.client.Do(req)
 			if err != nil {
 				c.Gateway.Log.Error("custom/bot.updateChatHttpRequestError",
 					slog.Any("error", err),
@@ -331,8 +308,9 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 				)
 				return errors.InternalServerError("custom.bot.send_notify.closed_type.do_request", err.Error())
 			}
-			c.Gateway.Log.Info(fmt.Sprintf("custom/bot.updateChatRequest; url = %s; http response status=%s; update request=%s",
-				req.URL.String(), rsp.Status, string(body)),
+
+			c.Log.Info(fmt.Sprintf("custom/bot.updateChatRequest; url = %s; http response status=%s",
+				bot.RedactURL(req.URL).String(), rsp.Status),
 				slog.String("update", message.Type),
 			)
 
@@ -358,7 +336,7 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 		return errors.BadRequest("custom.bot.send_notify.parse_type.wrong", "unsupported message type")
 	}
 	// Make the request model for the event
-	req, body, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
+	req, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
 	if err != nil {
 		c.Gateway.Log.Error("custom/bot.updateChatError",
 			slog.Any("error", err),
@@ -366,7 +344,8 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 		)
 		return errors.InternalServerError("custom.bot.send_notify.construct_request.error", err.Error())
 	}
-	rsp, err := http.DefaultClient.Do(req)
+
+	rsp, err := c.client.Do(req)
 	if err != nil {
 		c.Gateway.Log.Error("custom/bot.updateChatHttpRequestError",
 			slog.Any("error", err),
@@ -375,7 +354,7 @@ func (c *CustomGateway) SendNotify(ctx context.Context, notify *bot.Update) erro
 		return errors.InternalServerError("custom.bot.send_notify.do_request.error", err.Error())
 	}
 
-	c.Gateway.TraceLog(fmt.Sprintf("custom/bot.updateChatRequest; url = %s; http response status=%s; update request=%s", req.URL.String(), rsp.Status, string(body)),
+	c.TraceLog(fmt.Sprintf("custom/bot.updateChatRequest; url = %s; http response status=%s", bot.RedactURL(req.URL).String(), rsp.Status),
 		slog.String("update", message.Type),
 	)
 
@@ -625,7 +604,8 @@ func (c *CustomGateway) BroadcastMessage(ctx context.Context, req *pbbot.Broadca
 		)
 		return errors.InternalServerError("custom.bot.broadcast.normalize_event.error", err.Error())
 	}
-	httpRequest, body, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
+
+	httpRequest, err := Requestify(ctx, event, http.MethodPost, c.params.CustomerWebHook, c.params.Secret)
 	if err != nil {
 		c.Gateway.Log.Error("custom/bot.broadcastRequestify",
 			slog.Any("error", err),
@@ -633,8 +613,9 @@ func (c *CustomGateway) BroadcastMessage(ctx context.Context, req *pbbot.Broadca
 		)
 		return errors.InternalServerError("custom.bot.broadcast.construct_request.error", err.Error())
 	}
-	httpResponse, err := http.DefaultClient.Do(httpRequest)
-	c.Gateway.TraceLog(fmt.Sprintf("custom/bot.broadcastRequest; call url = %s; body = %s", httpRequest.URL.String(), string(body)),
+
+	httpResponse, err := c.client.Do(httpRequest)
+	c.TraceLog(fmt.Sprintf("custom/bot.broadcastRequest; call url = %s", bot.RedactURL(httpRequest.URL).String()),
 		slog.String("broadcast", eventId),
 	)
 
@@ -646,7 +627,7 @@ func (c *CustomGateway) BroadcastMessage(ctx context.Context, req *pbbot.Broadca
 		return errors.InternalServerError("custom.bot.broadcast.do_request.error", err.Error())
 	}
 
-	c.Gateway.TraceLog(fmt.Sprintf("custom/bot.broadcastRequest; http response status=%s; update request=%s", httpResponse.Status, string(body)),
+	c.TraceLog(fmt.Sprintf("custom/bot.broadcastRequest; http response status=%s", httpResponse.Status),
 		slog.String("broadcast", eventId),
 	)
 
@@ -718,7 +699,8 @@ func (c *CustomGateway) BroadcastMessage(ctx context.Context, req *pbbot.Broadca
 func checkWebhookResponse(errPrefix string, resp *http.Response) error {
 	defer resp.Body.Close()
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	_, _ = io.Copy(io.Discard, resp.Body) 
+
+	_, _ = io.Copy(io.Discard, resp.Body)
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
@@ -808,22 +790,23 @@ func formatErrorString(error string) string {
 	return fmt.Sprintf("custom: %s", error)
 }
 
-func Requestify(ctx context.Context, body any, method string, url string, secret string) (*http.Request, []byte, error) {
+func Requestify(ctx context.Context, body any, method, url, secret string) (*http.Request, error) {
 	var (
 		buf  bytes.Buffer
 		copy bytes.Buffer
 	)
 	err := json.NewEncoder(&buf).Encode(body)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	copy.Write(buf.Bytes())
 	req, err := http.NewRequestWithContext(ctx, method, url, &buf)
 	if err != nil {
-		return nil, nil, err
+		return nil, bot.RedactURLError(err)
 	}
 
 	req.Header.Set("X-Webitel-Sign", calculateHash(copy.Bytes(), secret))
 	req.Header.Set("Content-Type", "application/json")
-	return req, buf.Bytes(), nil
+
+	return req, nil
 }

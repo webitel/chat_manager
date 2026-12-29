@@ -159,7 +159,6 @@ func New(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 	}
 	client.Transport = &bot.TransportDump{
 		Transport: client.Transport,
-		WithBody:  true,
 	}
 	client.Timeout = time.Second * 15
 	// HTTP Client Transport
@@ -1194,7 +1193,7 @@ func (c *Client) SubscribeObjects(ctx context.Context, uri string) error {
 			return err
 		}
 
-		rsp, err := c.Client.Do(req)
+		rsp, err := c.Do(req)
 
 		if err != nil {
 			return err
@@ -1572,7 +1571,7 @@ func (c *Client) Deregister(ctx context.Context) error {
 		return err
 	}
 
-	rsp, err := c.Client.Do(req)
+	rsp, err := c.Do(req)
 
 	if err != nil {
 		return err

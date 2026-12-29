@@ -474,7 +474,7 @@ func (c *Client) mediaHead(media *chat.File) error {
 		return err
 	}
 
-	res, err := c.Client.Do(req)
+	res, err := c.Do(req)
 
 	if err != nil {
 		return err

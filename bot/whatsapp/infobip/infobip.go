@@ -139,7 +139,6 @@ func New(agent *bot.Gateway, state bot.Provider) (bot.Provider, error) {
 		// Trace(!)
 		client.Transport = &bot.TransportDump{
 			Transport: client.Transport,
-			WithBody:  true,
 		}
 		client.Timeout = time.Second * 15
 		app.Client = &client

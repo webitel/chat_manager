@@ -16,20 +16,9 @@ func (c *App) httpMediaClient() (client *http.Client) {
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	switch tr := transport.(type) {
-	case *bot.TransportDump:
-		if tr.WithBody {
-			tr = &bot.TransportDump{
-				Transport: tr.Transport,
-				WithBody:  false,
-			}
-			transport = tr
-		}
-	default:
-		transport = &bot.TransportDump{
-			Transport: transport,
-			WithBody:  false,
-		}
+
+	if _, ok := transport.(*bot.TransportDump); !ok {
+		transport = &bot.TransportDump{Transport: transport}
 	}
 	configure.Transport = transport
 	client = &configure
