@@ -42,6 +42,8 @@ type Channel struct {
 
 	mx      sync.Mutex
 	pending string // .WaitMessage(token)
+	// restartMx lets one message at a time start the schema again
+	restartMx sync.Mutex
 
 	// Created int64
 	// Updated int64
@@ -208,6 +210,10 @@ func (c *Channel) callWrap(next client.CallFunc) client.CallFunc {
 		err := next(ctx, addr, req, rsp, opts)
 		//
 		if err != nil {
+			if errors.FromError(err).Id == errConfirmationNotFound {
+				return err // the node answered, it only has no such recvMessage token
+			}
+
 			if c.Host != "" {
 				c.Log.Warn("[ CHAT::FLOW ] LOST",
 					slog.Int64("pid", c.UserID()),   // channel: schema@bot.profile (external)
@@ -460,8 +466,8 @@ func flowMessage(message *chat.Message) *chat.Message {
 	return message
 }
 
-// Send @workflow.ConfirmationMessage() or restart @workflow.Start()
-func (c *Channel) Send(message *chat.Message) (err error) {
+// Send @workflow.ConfirmationMessage() or restart @workflow.Start(), restart allows to start the schema again if flow has lost the conversation
+func (c *Channel) Send(message *chat.Message, restart bool) (err error) {
 	pending := c.getPending()
 	if pending == "" {
 		pending, err = c.Store.ReadConfirmation(c.ID)
@@ -475,13 +481,18 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 		}
 	}
 
-	// no recvMessage token: flow is busy or has lost the conversation, the delivery below tells which
-	idle := pending == ""
-	if idle {
+	if pending == "" {
+		// no recvMessage token: the schema is busy, an agent talks, or flow has lost the conversation
 		c.Log.Debug("[ CHAT::FLOW ] IDLE",
 			"chat-id", c.ID, // channel: chat@workflow.schema.bot (internal)
 			"conversation_id", c.ID,
 		)
+
+		if restart {
+			return c.restartLost(message, "", true)
+		}
+
+		return nil
 	}
 
 	c.Log.Debug("[ CHAT::FLOW ] Delivery",
@@ -513,30 +524,13 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 		switch re.Id {
 		// "Chat: grpc.chat.conversation.not_found, Conversation %!d(string=0d882ad8-523a-4ed1-b36c-8c3f046e218e) not found"
 		case errnoSessionNotFound: // Conversation xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx not found
-			// FIXME: RE-start chat@bot routine (?)
-			// RESET
-			c.Host = ""
-			// c.Pending = ""
-			c.setPending("", "*")
+			// RESET: the answer may come from another node, the node that ran the conversation decides
+			c.delPending(pending)
 
 			_ = c.Store.DeleteConfirmation(c.ID)
-			_ = c.Store.DeleteConversationNode(c.ID)
 
-			c.Log.Warn(">>> RE-START! <<<",
-				slog.Int64("pid", c.UserID()), // recipient: schema@bot.profile (internal)
-				slog.Int64("pdc", c.DomainID()),
-				slog.String("channel-id", c.ChatID()), // sender: originator user@bot.profile (external)
-				slog.String("cause", "grpc.chat.conversation.not_found"),
-			)
-
-			// TODO: ensure this.(ID|ProfileID|DomainID)
-			err = c.Start(message)
-
-			return err // break
+			return c.restartLost(message, pending, restart)
 		case errConfirmationNotFound:
-			if idle {
-				return nil // flow runs the conversation, it just does not wait for a message
-			}
 			// confirmation not found: (possible) our cache doesn't correspond to the flow cache
 			// delete "pending" variable
 			c.delPending(pending)
@@ -551,10 +545,6 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 			)
 		}
 
-		if idle {
-			return nil // the message is kept, as before, when flow can not be asked
-		}
-
 		return re // errors.New(re.Error.Message)
 	}
 
@@ -564,6 +554,91 @@ func (c *Channel) Send(message *chat.Message) (err error) {
 	_ = c.Store.DeleteConfirmation(c.ChatID())
 
 	return nil
+}
+
+// restoreFlow keeps the schema id to start again, under restartMx as the restart takes it.
+func (c *Channel) restoreFlow(flowID string) {
+	if flowID == "" {
+		return
+	}
+
+	c.restartMx.Lock()
+	defer c.restartMx.Unlock()
+
+	if c.Variables["flow"] != "" {
+		return
+	}
+
+	if c.Variables == nil {
+		c.Variables = make(map[string]string)
+	}
+
+	c.Variables["flow"] = flowID
+}
+
+// restartLost delivers message to the flow node that ran the conversation, restart starts the schema again if the node no longer has it.
+func (c *Channel) restartLost(message *chat.Message, token string, restart bool) error {
+	// a message that waited for the lock finds the new schema running
+	c.restartMx.Lock()
+	defer c.restartMx.Unlock()
+
+	if !c.flowLost(message, token) || !restart {
+		return nil
+	}
+
+	c.Host = ""
+	c.setPending("", "*")
+
+	_ = c.Store.DeleteConversationNode(c.ID)
+
+	c.Log.Warn(">>> RE-START! <<<",
+		slog.Int64("pid", c.UserID()), // recipient: schema@bot.profile (internal)
+		slog.Int64("pdc", c.DomainID()),
+		slog.String("channel-id", c.ChatID()), // sender: originator user@bot.profile (external)
+		slog.String("cause", "flow lost the conversation"),
+	)
+
+	return c.Start(message)
+}
+
+// flowLost delivers message with the recvMessage token straight to the flow node that ran the conversation, it reports whether the node no longer has the conversation.
+func (c *Channel) flowLost(message *chat.Message, token string) bool {
+	host := c.Host
+	if host == "" || host == "lookup" {
+		host, _ = c.Store.ReadConversationNode(c.ID)
+	}
+
+	if host == "" {
+		return false // the node is unknown, there is nobody to ask
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), flowProbeTimeout)
+	defer cancel()
+
+	// straight to the node: the selector picks a random one when the node is missing in the registry
+	_, err := c.Agent.ConfirmationMessage(ctx,
+		&bot.ConfirmationMessageRequest{
+			ConversationId: c.ID,
+			ConfirmationId: token, // no token: the node only checks the conversation
+			Messages:       []*chat.Message{flowMessage(message)},
+		},
+		client.WithAddress(host),
+	)
+	if err == nil {
+		return false
+	}
+
+	re := errors.FromError(err)
+
+	switch re.Id {
+	case errnoSessionNotFound:
+		return true
+	case errConfirmationNotFound:
+		return false // an older flow that runs the conversation
+	default:
+		// nothing listens at the address, the node process is gone
+		return strings.Contains(re.Detail, "connection refused")
+	}
 }
 
 // Start @workflow.Start(!) chat channel routine
@@ -1212,6 +1287,9 @@ const (
 	errnoSessionNotFound    = "grpc.chat.conversation.not_found"
 	errConfirmationNotFound = "chat.confirmation_message.not_found"
 )
+
+// flowProbeTimeout bounds the check of the flow node that ran the conversation.
+const flowProbeTimeout = 5 * time.Second
 
 // func chatFlowError(err *chat.Error) *errors.Error {
 

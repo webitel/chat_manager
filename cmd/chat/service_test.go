@@ -420,3 +420,29 @@ func TestBlindTransfer_ConcurrentTransfers(t *testing.T) {
 		})
 	}
 }
+
+func TestFlowRestartAllowed(t *testing.T) {
+	member := func(channel string, closed int64) *app.Channel {
+		return &app.Channel{Chat: &app.Chat{Channel: channel}, Closed: closed}
+	}
+	client := member("webchat", 0)
+
+	tests := []struct {
+		name    string
+		sender  *app.Channel
+		members []*app.Channel
+		want    bool
+	}{
+		{name: "client without agent", sender: client, members: []*app.Channel{member(app.ChannelBot, 0)}, want: true},
+		{name: "client after agent left", sender: client, members: []*app.Channel{member(app.ChannelBot, 0), member(app.ChannelUser, 1)}, want: true},
+		{name: "client with agent", sender: client, members: []*app.Channel{member(app.ChannelBot, 0), member(app.ChannelUser, 0)}},
+		{name: "agent", sender: member(app.ChannelUser, 0), members: []*app.Channel{client, member(app.ChannelBot, 0)}},
+		{name: "schema", sender: member(app.ChannelBot, 0), members: []*app.Channel{client}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, flowRestartAllowed(tt.sender, tt.members))
+		})
+	}
+}
