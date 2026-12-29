@@ -15,7 +15,6 @@ import (
 
 type TransportDump struct {
 	Transport http.RoundTripper
-	WithBody  bool
 }
 
 func (c *TransportDump) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -25,8 +24,7 @@ func (c *TransportDump) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
 	out.URL = RedactURL(req.URL)
 	out.Header = redactHeader(req.Header)
-	dump, err := httputil.DumpRequestOut(out, c.WithBody && req.ContentLength > 0)
-	req.Body = out.Body
+	dump, err := httputil.DumpRequestOut(out, false)
 
 	tracef := stdlog.Tracef
 	if err != nil {
@@ -47,9 +45,8 @@ func (c *TransportDump) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, err
 	}
 
-	// region: DUMP Response ; disclose 4xx+ error(s)
-	withBody := c.WithBody || (400 <= resp.StatusCode) // 4xx .. 5xx
-	dump, err = httputil.DumpResponse(resp, withBody)  // && resp.ContentLength > 0)
+	// region: DUMP Response
+	dump, err = httputil.DumpResponse(resp, false)
 
 	tracef = stdlog.Tracef
 	if err != nil {
@@ -67,7 +64,6 @@ func init() {
 
 	// http.DefaultTransport = &transportDump{
 	// 	r: http.DefaultTransport,
-	// 	WithBody: true,
 	// }
 }
 

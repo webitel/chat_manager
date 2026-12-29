@@ -56,6 +56,7 @@ type Client struct {
 
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	res, err := c.Client.Do(req)
+
 	return res, bot.RedactURLError(err)
 }
 

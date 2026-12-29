@@ -82,6 +82,7 @@ func NewVkBot(agent *bot.Gateway, _ bot.Provider) (bot.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	botAPI := vk.NewVK(credentials.Secret)
 
 	return &VKBot{
