@@ -183,6 +183,8 @@ message SendMessageRequest {
   int64 profile_id = 2;
   // int64 conversation_id = 3;
   webitel.chat.server.Message message = 4;
+  // Gateway number the chat runs on. Empty for a single number gateway.
+  string via_number = 5;
 }
 
 message SendMessageResponse {

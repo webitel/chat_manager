@@ -15,6 +15,7 @@ type Account struct {
 	Username  string `json:"username,omitempty"`
 	Channel   string `json:"channel,omitempty"` // channel: communication type name, e.g.: user, flow, telephone, telegram, viber
 	Contact   string `json:"contact,omitempty"` // channel: contact string value
+	Via       string `json:"via,omitempty"`     // business number the contact wrote to; empty for a single number gateway
 }
 
 func (e *Account) IsBot() bool {

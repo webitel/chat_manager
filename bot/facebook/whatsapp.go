@@ -1236,10 +1236,6 @@ func (c *Client) whatsAppDialogPhoneNumber(chat *bot.Channel) (account *whatsapp
 
 		account = c.whatsApp.GetPhoneNumber(WAID)
 
-		if account != nil {
-			chat.Properties = account
-		}
-
 		// default:
 	}
 
@@ -1501,6 +1497,7 @@ func (c *Client) whatsAppOnSystemMsg(
 		FirstName: "",         // unknown: resolve from store ?!
 		Channel:   "whatsapp", // update.Product,
 		Contact:   chatWAID,   // NEW_WA_ID: PHONE_NUMBER changed
+		Via:       account.ID,
 	}
 
 	// Update Customer profile
@@ -1626,6 +1623,7 @@ func (c *Client) whatsAppOnMessages(ctx context.Context, update *whatsapp.Update
 			FirstName: sender.GetName(), // contacts[message.from] ? profile.name : "noname"
 			Channel:   update.Product,   // "whatsapp",
 			Contact:   sender.Contact(), // PHONE_NUMBER or BSID
+			Via:       recipient.ID,
 		}
 
 		// GET Chat channel dialog

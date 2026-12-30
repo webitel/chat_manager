@@ -164,6 +164,8 @@ message CheckSessionRequest {
   int64 profile_id = 2;
   string username = 3;
   string type = 4;
+  // Gateway number the contact wrote to. Empty for a single number gateway.
+  string via_number = 5;
 }
 
 message CheckSessionResponse {

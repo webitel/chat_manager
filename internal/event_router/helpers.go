@@ -50,6 +50,14 @@ func (c *eventRouter) sendEventToWebitelUser(from *store.Channel, to *store.Chan
 	return nil
 }
 
+// ChannelVia returns the business number a multi number gateway (WhatsApp) runs the chat on.
+func ChannelVia(props map[string]string) string {
+	if via := props["whatsapp.account"]; via != "" {
+		return via // Meta: phone number ID
+	}
+	return props["whatsapp.number"] // Infobip
+}
+
 func (c *eventRouter) sendMessageToBotUser(from *store.Channel, to *store.Channel, message *chat.Message) error {
 
 	switch to.Type {
@@ -94,6 +102,7 @@ func (c *eventRouter) sendMessageToBotUser(from *store.Channel, to *store.Channe
 		ProfileId:      profileID,
 		ExternalUserId: client.ExternalID.String,
 		Message:        message,
+		ViaNumber:      ChannelVia(to.Variables),
 	}
 
 	// // if _, err := e.botClient.SendMessage(context.Background(), botMessage, callOpts...); err != nil {
@@ -221,6 +230,7 @@ func (c *eventRouter) SendMessageToGateway(sender, target *app.Channel, message 
 		ExternalUserId: target.User.Contact,
 		ProfileId:      profileID,
 		Message:        message,
+		ViaNumber:      ChannelVia(target.Variables),
 	}
 
 	// // if _, err := e.botClient.SendMessage(context.Background(), botMessage, callOpts...); err != nil {

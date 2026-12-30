@@ -1670,6 +1670,7 @@ func (s *chatService) CheckSession(ctx context.Context, req *pbchat.CheckSession
 	log := s.log.With(
 		slog.String("external_id", req.GetExternalId()),
 		slog.Int64("profile_id", req.GetProfileId()),
+		slog.String("via_number", req.GetViaNumber()),
 	)
 	log.Debug("check session")
 
@@ -1733,6 +1734,16 @@ func (s *chatService) CheckSession(ctx context.Context, req *pbchat.CheckSession
 			slog.Any("error", err),
 		)
 		return err
+	}
+	// a contact has a separate chat per business number
+	if via := req.GetViaNumber(); via != "" {
+		matched := channels[:0]
+		for _, channel := range channels {
+			if event.ChannelVia(channel.Variables) == via {
+				matched = append(matched, channel)
+			}
+		}
+		channels = matched
 	}
 
 	if len(channels) != 0 {
