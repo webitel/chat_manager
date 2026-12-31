@@ -12,6 +12,7 @@ import (
 	"github.com/golang/protobuf/proto"
 	"github.com/micro/micro/v3/service/client"
 	"github.com/micro/micro/v3/service/errors"
+	"github.com/micro/micro/v3/service/registry"
 	"github.com/micro/micro/v3/util/selector"
 	"github.com/micro/micro/v3/util/selector/random"
 
@@ -589,8 +590,6 @@ func (c *Channel) restartLost(message *chat.Message, token string, restart bool)
 	c.Host = ""
 	c.setPending("", "*")
 
-	_ = c.Store.DeleteConversationNode(c.ID)
-
 	c.Log.Warn(">>> RE-START! <<<",
 		slog.Int64("pid", c.UserID()), // recipient: schema@bot.profile (internal)
 		slog.Int64("pdc", c.DomainID()),
@@ -635,10 +634,47 @@ func (c *Channel) flowLost(message *chat.Message, token string) bool {
 		return true
 	case errConfirmationNotFound:
 		return false // an older flow that runs the conversation
-	default:
-		// nothing listens at the address, the node process is gone
-		return strings.Contains(re.Detail, "connection refused")
 	}
+
+	// nothing listens at the address, the node process is gone
+	if strings.Contains(re.Detail, "connection refused") {
+		return true
+	}
+
+	// no answer: the node is gone only if the registry has dropped it too
+	registered, regErr := flowNodeRegistered(host)
+
+	c.Log.Warn("[ CHAT::FLOW ] NO ANSWER",
+		slog.String("conversation_id", c.ID),
+		slog.String("host", host),
+		slog.Bool("registered", registered),
+		slog.String("error", re.Detail),
+		slog.Any("registry_error", regErr),
+	)
+
+	return !registered
+}
+
+// flowNodeRegistered reports whether the flow node at addr is in the registry, an unknown answer counts as registered.
+func flowNodeRegistered(addr string) (bool, error) {
+	services, err := registry.DefaultRegistry.GetService("workflow")
+	if err == registry.ErrNotFound {
+		return false, nil
+	}
+
+	if err != nil {
+		return true, err
+	}
+
+	for _, service := range services {
+		for _, node := range service.Nodes {
+			if node.Address == addr {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
 }
 
 // Start @workflow.Start(!) chat channel routine

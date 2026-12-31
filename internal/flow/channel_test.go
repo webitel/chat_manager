@@ -9,6 +9,8 @@ import (
 
 	"github.com/micro/micro/v3/service/client"
 	"github.com/micro/micro/v3/service/errors"
+	"github.com/micro/micro/v3/service/registry"
+	"github.com/micro/micro/v3/service/registry/memory"
 
 	chat "github.com/webitel/chat_manager/api/proto/chat"
 	bot "github.com/webitel/chat_manager/api/proto/workflow"
@@ -24,13 +26,17 @@ type fakeCache struct {
 	node  string
 }
 
-func (c fakeCache) ReadConfirmation(string) (string, error) { return c.token, nil }
+func (c *fakeCache) ReadConfirmation(string) (string, error) { return c.token, nil }
 
-func (fakeCache) DeleteConfirmation(string) error { return nil }
+func (*fakeCache) DeleteConfirmation(string) error { return nil }
 
-func (c fakeCache) ReadConversationNode(string) (string, error) { return c.node, nil }
+func (c *fakeCache) ReadConversationNode(string) (string, error) { return c.node, nil }
 
-func (fakeCache) DeleteConversationNode(string) error { return nil }
+func (c *fakeCache) DeleteConversationNode(string) error {
+	c.node = ""
+
+	return nil
+}
 
 // fakeFlow answers a delivery through the selector with deliverErr,
 // and one straight to the node with probeErr until the schema is started again.
@@ -39,6 +45,7 @@ type fakeFlow struct {
 
 	deliverErr error
 	probeErr   error
+	startErr   error
 	// overlap is how long a check waits for a concurrent one
 	overlap time.Duration
 
@@ -92,6 +99,10 @@ func (f *fakeFlow) Start(_ context.Context, req *bot.StartRequest, _ ...client.C
 	f.mx.Lock()
 	defer f.mx.Unlock()
 
+	if f.startErr != nil {
+		return nil, f.startErr
+	}
+
 	f.started = append(f.started, req.GetSchemaId())
 
 	return &bot.StartResponse{}, nil
@@ -117,7 +128,31 @@ var (
 	errLost    = errors.New(errnoSessionNotFound, "Conversation conv-1 not found", 404)
 	errRefused = errors.InternalServerError("go.micro.client",
 		`connection error: desc = "transport: Error while dialing: dial tcp 10.0.0.1:10030: connect: connection refused"`)
+	errNoAnswer = errors.Timeout("go.micro.client", "context deadline exceeded")
 )
+
+// useRegistry replaces the registry for the test with one that has flow nodes at addrs.
+func useRegistry(t *testing.T, addrs ...string) {
+	t.Helper()
+
+	reg := memory.NewRegistry()
+
+	if len(addrs) != 0 {
+		service := &registry.Service{Name: "workflow"}
+		for _, addr := range addrs {
+			service.Nodes = append(service.Nodes, &registry.Node{Id: "workflow-" + addr, Address: addr})
+		}
+
+		if err := reg.Register(service); err != nil {
+			t.Fatalf("register: %v", err)
+		}
+	}
+
+	prev := registry.DefaultRegistry
+	registry.DefaultRegistry = reg
+
+	t.Cleanup(func() { registry.DefaultRegistry = prev })
+}
 
 func TestChannelSendLost(t *testing.T) {
 	tests := []struct {
@@ -127,6 +162,7 @@ func TestChannelSendLost(t *testing.T) {
 		node       string
 		deliverErr error
 		probeErr   error
+		registered bool
 		wantProbes int
 		wantStart  int
 	}{
@@ -139,7 +175,11 @@ func TestChannelSendLost(t *testing.T) {
 		},
 		{
 			name: "flow node does not answer", restart: true, node: flowNode,
-			probeErr: errors.Timeout("go.micro.client", "context deadline exceeded"), wantProbes: 1,
+			probeErr: errNoAnswer, registered: true, wantProbes: 1,
+		},
+		{
+			name: "flow node does not answer and is gone from the registry", restart: true, node: flowNode,
+			probeErr: errNoAnswer, wantProbes: 1, wantStart: 1,
 		},
 		{name: "flow node unknown", restart: true, probeErr: errLost},
 		{name: "agent message or agent in the conversation", node: flowNode, probeErr: errLost},
@@ -159,8 +199,14 @@ func TestChannelSendLost(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.registered {
+				useRegistry(t, flowNode)
+			} else {
+				useRegistry(t)
+			}
+
 			agent := &fakeFlow{deliverErr: tt.deliverErr, probeErr: tt.probeErr}
-			c := NewChannel(slog.New(slog.DiscardHandler), fakeCache{token: tt.token, node: tt.node}, agent)
+			c := NewChannel(slog.New(slog.DiscardHandler), &fakeCache{token: tt.token, node: tt.node}, agent)
 			c.Chat.ConversationID = "conv-1"
 
 			if err := c.Send(&chat.Message{Id: 1, Type: "text", Text: "hi"}, tt.restart); err != nil {
@@ -189,10 +235,39 @@ func TestChannelSendLost(t *testing.T) {
 	}
 }
 
+// A message written while flow is down keeps the node, the next one starts the schema once flow is back.
+func TestChannelRestartAfterFlowDown(t *testing.T) {
+	agent := &fakeFlow{
+		probeErr: errRefused,
+		startErr: errors.InternalServerError("go.micro.client", "service workflow: not found"),
+	}
+	c := NewChannel(slog.New(slog.DiscardHandler), &fakeCache{node: flowNode}, agent)
+	c.Chat.ConversationID = "conv-1"
+
+	if err := c.Send(&chat.Message{Id: 1, Type: "text", Text: "hi"}, true); err == nil {
+		t.Fatal("Send() while flow is down: want error")
+	}
+
+	agent.probeErr, agent.startErr = errLost, nil
+
+	if err := c.Send(&chat.Message{Id: 2, Type: "text", Text: "again"}, true); err != nil {
+		t.Fatalf("Send() error = %v", err)
+	}
+
+	probes, started := agent.calls()
+	if len(probes) != 2 || probes[1] != flowNode {
+		t.Errorf("flow asked %v, want twice at %s", probes, flowNode)
+	}
+
+	if len(started) != 1 {
+		t.Errorf("flow started %d times, want 1", len(started))
+	}
+}
+
 // Messages written at once start the lost schema once, with the schema the conversation ran.
 func TestSendMessageV1RestartsOnce(t *testing.T) {
 	agent := &fakeFlow{probeErr: errLost, overlap: 50 * time.Millisecond}
-	flowClient := NewClient(slog.New(slog.DiscardHandler), fakeCache{node: flowNode}, agent)
+	flowClient := NewClient(slog.New(slog.DiscardHandler), &fakeCache{node: flowNode}, agent)
 	target := &app.Channel{
 		Chat:      &app.Chat{ID: "conv-1", Channel: app.ChannelBot, Contact: "10"},
 		DomainID:  1,
@@ -220,6 +295,43 @@ func TestSendMessageV1RestartsOnce(t *testing.T) {
 	}
 }
 
+// downRegistry is a registry that does not answer.
+type downRegistry struct {
+	registry.Registry
+}
+
+func (downRegistry) GetService(string, ...registry.GetOption) ([]*registry.Service, error) {
+	return nil, errors.InternalServerError("consul", "connection refused")
+}
+
+func TestFlowNodeRegistered(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []string
+		down  bool
+		want  bool
+	}{
+		{name: "node registered", nodes: []string{"10.0.0.2:10030", flowNode}, want: true},
+		{name: "another node registered", nodes: []string{"10.0.0.2:10030"}},
+		{name: "no flow nodes"},
+		{name: "registry does not answer", down: true, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useRegistry(t, tt.nodes...)
+
+			if tt.down {
+				registry.DefaultRegistry = downRegistry{}
+			}
+
+			if got, _ := flowNodeRegistered(flowNode); got != tt.want {
+				t.Fatalf("flowNodeRegistered() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCallWrapKeepsHost(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -232,7 +344,7 @@ func TestCallWrapKeepsHost(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := NewChannel(slog.New(slog.DiscardHandler), fakeCache{}, &fakeFlow{})
+			c := NewChannel(slog.New(slog.DiscardHandler), &fakeCache{}, &fakeFlow{})
 			c.Host = flowNode
 
 			call := c.callWrap(func(context.Context, string, client.Request, any, client.CallOptions) error {
