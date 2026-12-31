@@ -30,7 +30,7 @@ func (db *checkSessionDB) GetChannels(context.Context, *int64, *string, *string,
 	return append([]*pg.Channel(nil), db.channels...), nil
 }
 
-func TestCheckSession_ViaNumber(t *testing.T) {
+func TestCheckSession_PhoneNumberID(t *testing.T) {
 	db := &checkSessionDB{
 		client: &pg.Client{ID: 10, ExternalID: sql.NullString{String: "5215510453089", Valid: true}},
 		channels: []*pg.Channel{
@@ -41,22 +41,22 @@ func TestCheckSession_ViaNumber(t *testing.T) {
 	srv := NewChatService(db, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil, nil, nil)
 
 	tests := []struct {
-		name      string
-		via       string
-		wantChat  string
-		wantFound bool
+		name          string
+		phoneNumberID string
+		wantChat      string
+		wantFound     bool
 	}{
-		{name: "chat on the number written to", via: "number-b", wantChat: "chat-b", wantFound: true},
-		{name: "no chat on that number yet", via: "number-c", wantFound: false},
-		{name: "single number gateway takes the first chat", via: "", wantChat: "chat-a", wantFound: true},
+		{name: "chat on the number written to", phoneNumberID: "number-b", wantChat: "chat-b", wantFound: true},
+		{name: "no chat on that number yet", phoneNumberID: "number-c", wantFound: false},
+		{name: "single number gateway takes the first chat", phoneNumberID: "", wantChat: "chat-a", wantFound: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var res pbchat.CheckSessionResponse
 			err := srv.CheckSession(context.Background(), &pbchat.CheckSessionRequest{
-				ExternalId: "5215510453089",
-				ProfileId:  18,
-				ViaNumber:  tt.via,
+				ExternalId:    "5215510453089",
+				ProfileId:     18,
+				PhoneNumberId: tt.phoneNumberID,
 			}, &res)
 			require.NoError(t, err)
 

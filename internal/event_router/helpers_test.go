@@ -2,7 +2,7 @@ package event_router
 
 import "testing"
 
-func TestChannelVia(t *testing.T) {
+func TestChannelPhoneNumberID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -34,8 +34,8 @@ func TestChannelVia(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ChannelVia(tt.props); got != tt.want {
-				t.Errorf("ChannelVia() = %q, want %q", got, tt.want)
+			if got := ChannelPhoneNumberID(tt.props); got != tt.want {
+				t.Errorf("ChannelPhoneNumberID() = %q, want %q", got, tt.want)
 			}
 		})
 	}

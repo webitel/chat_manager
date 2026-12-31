@@ -164,8 +164,10 @@ message CheckSessionRequest {
   int64 profile_id = 2;
   string username = 3;
   string type = 4;
-  // Gateway number the contact wrote to. Empty for a single number gateway.
-  string via_number = 5;
+  // Provider's own identifier of the business number the chat runs on:
+  // phone_number_id for Meta, the number itself for Infobip.
+  // Empty if the provider has no numbers.
+  string phone_number_id = 5;
 }
 
 message CheckSessionResponse {

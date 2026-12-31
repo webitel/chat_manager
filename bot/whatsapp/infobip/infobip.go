@@ -735,7 +735,7 @@ func (c *App) WebHook(w http.ResponseWriter, r *http.Request) {
 			// Information about recipient.
 			FirstName: recvUpdate.Contact.Name,
 			// Number the message was sent to.
-			Via: recvUpdate.To,
+			PhoneNumberID: recvUpdate.To,
 		}
 		// Find Contact's Chat Thread
 		channel, err := c.Gateway.GetChannel(

@@ -29,11 +29,11 @@ import (
 const ExternalChatPropertyName = "externalChatID"
 
 // chatKey is the .external map key: a contact has a separate chat per business number.
-func chatKey(chatID, via string) string {
-	if via == "" {
+func chatKey(chatID, phoneNumberID string) string {
+	if phoneNumberID == "" {
 		return chatID
 	}
-	return chatID + "\x1f" + via
+	return chatID + "\x1f" + phoneNumberID
 }
 
 var FileUploadPolicyError = errors.New("this type of file is not allowed to upload")
@@ -548,7 +548,7 @@ func (c *Gateway) GetChannel(ctx context.Context, chatID string, contact *Accoun
 	if !ok && chatID != "" {
 
 		c.RLock() // +R
-		channel, ok = c.external[chatKey(chatID, contact.Via)]
+		channel, ok = c.external[chatKey(chatID, contact.PhoneNumberID)]
 		c.RUnlock() // -R
 
 	}
@@ -562,10 +562,10 @@ func (c *Gateway) GetChannel(ctx context.Context, chatID string, contact *Accoun
 			// gateway profile identity
 			ProfileId: c.Bot.Id,
 			// external client contact
-			ExternalId: contact.Contact,
-			Username:   title,
-			Type:       contact.Channel,
-			ViaNumber:  contact.Via,
+			ExternalId:    contact.Contact,
+			Username:      title,
+			Type:          contact.Channel,
+			PhoneNumberId: contact.PhoneNumberID,
 		}
 		// passthru request cancellation context
 		chat, err := c.Internal.Client.CheckSession(ctx, &lookup)
@@ -608,7 +608,7 @@ func (c *Gateway) GetChannel(ctx context.Context, chatID string, contact *Accoun
 			}
 
 			c.Lock() // +RW
-			c.external[chatKey(channel.ChatID, channel.Account.Via)] = channel
+			c.external[chatKey(channel.ChatID, channel.Account.PhoneNumberID)] = channel
 			c.internal[channel.Account.ID] = channel // [channel.ContactID] = channel
 			c.Unlock()                               // -RW
 
@@ -659,7 +659,7 @@ func (c *Gateway) GetChannel(ctx context.Context, chatID string, contact *Accoun
 			}
 
 			c.Lock() // +RW
-			c.external[chatKey(channel.ChatID, channel.Account.Via)] = channel
+			c.external[chatKey(channel.ChatID, channel.Account.PhoneNumberID)] = channel
 			c.internal[channel.Account.ID] = channel // [channel.ContactID] = channel
 			c.Unlock()                               // -RW
 
@@ -733,11 +733,11 @@ func (c *Gateway) GetChannel(ctx context.Context, chatID string, contact *Accoun
 
 			c.Lock() // +RW
 			// channel.ChatID = channel.Account.Contact
-			if e, ok := c.external[chatKey(chatID, customer.Via)]; ok {
+			if e, ok := c.external[chatKey(chatID, customer.PhoneNumberID)]; ok {
 				if e == channel {
-					delete(c.external, chatKey(chatID, customer.Via)) // DEL: OLD
+					delete(c.external, chatKey(chatID, customer.PhoneNumberID)) // DEL: OLD
 				}
-				c.external[chatKey(channel.ChatID, customer.Via)] = channel // ADD: NEW
+				c.external[chatKey(channel.ChatID, customer.PhoneNumberID)] = channel // ADD: NEW
 			}
 			// c.internal[channel.Account.ID] = channel
 			c.Unlock() // -RW
@@ -902,8 +902,8 @@ func (c *Gateway) Send(ctx context.Context, notify *gate.SendMessageRequest) err
 	// external user id!!
 	chatID := notify.GetExternalUserId() // ExternalID
 	var contact *Account
-	if via := notify.GetViaNumber(); via != "" {
-		contact = &Account{Contact: chatID, Via: via}
+	if phoneNumberID := notify.GetPhoneNumberId(); phoneNumberID != "" {
+		contact = &Account{Contact: chatID, PhoneNumberID: phoneNumberID}
 	}
 	recepient, err := c.GetChannel(ctx, chatID, contact)
 	if err != nil {
