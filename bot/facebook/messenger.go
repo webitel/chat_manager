@@ -24,8 +24,8 @@ var (
 		"pages_show_list", // GET /{user}/accounts
 		// https://developers.facebook.com/docs/permissions/reference/pages_messaging
 		"pages_messaging", // POST /{page}/messages (SendAPI)
-		// // https://developers.facebook.com/docs/permissions/reference/pages_read_engagement
-		// "pages_read_engagement", // GET /{user}/accounts
+		// https://developers.facebook.com/docs/permissions/reference/pages_read_engagement
+		"pages_read_engagement", // GET /{page}
 		// https://developers.facebook.com/docs/permissions/reference/pages_manage_metadata
 		"pages_manage_metadata", // GET|POST|DELETE /{page}/subscribed_apps
 	}
