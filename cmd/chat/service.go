@@ -2775,6 +2775,21 @@ func (c *chatService) saveMessage(ctx context.Context, dcx sqlx.ExtContext, send
 	return saveMessage, nil
 }
 
+// flowRestartAllowed reports whether the message may start the schema again: it comes from the client and no agent is in the conversation.
+func flowRestartAllowed(sender *app.Channel, members []*app.Channel) bool {
+	if sender.Channel == app.ChannelUser || sender.Channel == app.ChannelBot {
+		return false
+	}
+
+	for _, member := range members {
+		if member.Channel == app.ChannelUser && !member.IsClosed() {
+			return false
+		}
+	}
+
+	return true
+}
+
 // SendMessage publishes given message to all related recipients
 // Override: event_router.RouteMessage()
 func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, notify *pbchat.Message) (sent int, err error) {
@@ -2984,7 +2999,7 @@ func (c *chatService) sendMessage(ctx context.Context, chatRoom *app.Session, no
 			}
 			deliveryLog(slog.LevelDebug, "")
 			err = c.flowClient.SendMessageV1(
-				member, data.workflow,
+				member, data.workflow, flowRestartAllowed(sender, chatRoom.Members),
 			)
 
 		default: // TO: webitel.chat.bot (external)

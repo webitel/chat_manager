@@ -39,7 +39,7 @@ type Client interface {
 	// CloseConversation(sender *store.Channel) error
 	TransferTo(conversationID string, originator *app.Channel, schemaToID, userToID int64, setVars map[string]string) error
 
-	SendMessageV1(target *app.Channel, message *chat.Message) error
+	SendMessageV1(target *app.Channel, message *chat.Message, restart bool) error
 	WaitMessage(conversationId, confirmationId string) error
 }
 
@@ -76,6 +76,14 @@ func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
 		return channel, nil // CACHE: FOUND !
 	}
 
+	c.Lock() // +RW
+	defer c.Unlock()
+
+	// another message may have created it meanwhile
+	if channel, ok = c.channel[conversationID]; ok && channel.ID == conversationID {
+		return channel, nil
+	}
+
 	channel = &Channel{
 		Log:   c.Log,
 		Store: c.Store,
@@ -85,11 +93,7 @@ func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
 		ID:   conversationID,
 	}
 
-	if !ok {
-		c.Lock() // +RW
-		c.channel[conversationID] = channel
-		c.Unlock() // -RW
-	}
+	c.channel[conversationID] = channel
 
 	return channel, nil
 }
@@ -147,7 +151,7 @@ func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error 
 	// endregion
 
 	// PERFORM !
-	err = channel.Send(message)
+	err = channel.Send(message, false) // no member info here to allow a restart
 	if err != nil {
 		// NOTE: remove to be renewed next time ...
 		_ = c.delChannel(channel.ID)
@@ -158,7 +162,7 @@ func (c *Agent) SendMessage(sender *store.Channel, message *chat.Message) error 
 	return nil
 }
 
-func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error {
+func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message, restart bool) error {
 	// channel, err := c.GetChannel(sender.ConversationID)
 	channel, err := c.GetChannel(target.Chat.ID) // NOTE: target.Chat.ID == target.Chat.Invite
 	if err != nil {
@@ -176,10 +180,13 @@ func (c *Agent) SendMessageV1(target *app.Channel, message *chat.Message) error 
 		// [NOW] Except webitel.chat.bot there is webitel.chat.portal with no such profile !
 		// // NOTE: sender for now is webitel.chat.bot channel only !
 	}
+
+	// RESTORE: the schema to start again, chat may have restarted since the start
+	channel.restoreFlow(target.Variables["flow"])
 	// endregion
 
 	// PERFORM !
-	err = channel.Send(message)
+	err = channel.Send(message, restart)
 	if err != nil {
 		// NOTE: remove to be renewed next time ...
 		_ = c.delChannel(channel.ID)
