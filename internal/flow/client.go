@@ -93,9 +93,7 @@ func (c *Agent) GetChannel(conversationID string) (*Channel, error) {
 		ID:   conversationID,
 	}
 
-	if !ok {
-		c.channel[conversationID] = channel
-	}
+	c.channel[conversationID] = channel
 
 	return channel, nil
 }
