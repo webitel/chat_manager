@@ -9,12 +9,13 @@ import (
 
 // Account contact info
 type Account struct {
-	ID        int64  `json:"id,omitempty"`
-	FirstName string `json:"first_name,omitempty"`
-	LastName  string `json:"last_name,omitempty"`
-	Username  string `json:"username,omitempty"`
-	Channel   string `json:"channel,omitempty"` // channel: communication type name, e.g.: user, flow, telephone, telegram, viber
-	Contact   string `json:"contact,omitempty"` // channel: contact string value
+	ID            int64  `json:"id,omitempty"`
+	FirstName     string `json:"first_name,omitempty"`
+	LastName      string `json:"last_name,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Channel       string `json:"channel,omitempty"`         // channel: communication type name, e.g.: user, flow, telephone, telegram, viber
+	Contact       string `json:"contact,omitempty"`         // channel: contact string value
+	PhoneNumberID string `json:"phone_number_id,omitempty"` // provider's identifier of the business number the contact wrote to
 }
 
 func (e *Account) IsBot() bool {

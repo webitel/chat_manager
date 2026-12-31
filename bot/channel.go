@@ -94,9 +94,9 @@ func (c *Channel) Close() (err error) {
 
 	bot := c.Gateway
 	bot.Lock() // +RW
-	e, ok := bot.external[c.ChatID]
+	e, ok := bot.external[chatKey(c.ChatID, c.Account.PhoneNumberID)]
 	if ok = (ok && e == c); ok && c.Closed != 0 {
-		delete(bot.external, c.ChatID)
+		delete(bot.external, chatKey(c.ChatID, c.Account.PhoneNumberID))
 		delete(bot.internal, c.Account.ID) // delete(c.Gateway.internal, c.ContactID)
 		if len(bot.external) == 0 {
 			// if !bot.Enabled {
@@ -176,9 +176,9 @@ func (c *Channel) Close() (err error) {
 			// FORCE: destroy runtime link
 			bot := c.Gateway
 			bot.Lock() // +RW
-			e, ok := bot.external[c.ChatID]
+			e, ok := bot.external[chatKey(c.ChatID, c.Account.PhoneNumberID)]
 			if ok = (ok && e == c); ok {
-				delete(bot.external, c.ChatID)
+				delete(bot.external, chatKey(c.ChatID, c.Account.PhoneNumberID))
 				delete(bot.internal, c.Account.ID) // c.ContactID)
 				if len(bot.external) == 0 {
 					// if !bot.Enabled {
@@ -348,7 +348,7 @@ func (c *Channel) Start(ctx context.Context, message *chat.Message) error {
 	// }
 
 	c.Gateway.Lock() // +RW
-	c.Gateway.external[c.ChatID] = c
+	c.Gateway.external[chatKey(c.ChatID, c.Account.PhoneNumberID)] = c
 	c.Gateway.internal[c.Account.ID] = c // [c.ContactID] = c
 	c.Gateway.Unlock()                   // -RW
 
@@ -454,8 +454,8 @@ func (c *Channel) Recv(ctx context.Context, message *chat.Message) error {
 			if startErr := c.startWithFilePolicyFallback(ctx, message); startErr != nil {
 				bot := c.Gateway
 				bot.Lock()
-				if e, ok := bot.external[c.ChatID]; ok && e == c {
-					delete(bot.external, c.ChatID)
+				if e, ok := bot.external[chatKey(c.ChatID, c.Account.PhoneNumberID)]; ok && e == c {
+					delete(bot.external, chatKey(c.ChatID, c.Account.PhoneNumberID))
 					delete(bot.internal, c.Account.ID)
 				}
 				bot.Unlock()

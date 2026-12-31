@@ -449,8 +449,6 @@ func (c *Client) SendNotify(ctx context.Context, notify *bot.Update) error {
 	switch env := channel.Properties.(type) {
 	case *Chat: // [Instagram] Facebook
 		break
-	case *whatsapp.WhatsAppPhoneNumber: // WhatsApp
-		return c.whatsAppSendUpdate(ctx, notify)
 	case map[string]string: // Recover
 		if _, ok := env[paramWhatsAppNumberID]; ok {
 			return c.whatsAppSendUpdate(ctx, notify)

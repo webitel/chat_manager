@@ -1214,12 +1214,6 @@ func (c *Client) whatsAppDialogPhoneNumber(chat *bot.Channel) (account *whatsapp
 	// Resolve & Attach | Recover ?
 	var WAID string
 	switch opts := chat.Properties.(type) {
-	case *whatsapp.WhatsAppPhoneNumber:
-
-		if opts != nil {
-			account = opts
-		}
-
 	case map[string]string:
 
 		WAID, _ = opts[paramWhatsAppNumberID]
@@ -1235,10 +1229,6 @@ func (c *Client) whatsAppDialogPhoneNumber(chat *bot.Channel) (account *whatsapp
 		}
 
 		account = c.whatsApp.GetPhoneNumber(WAID)
-
-		if account != nil {
-			chat.Properties = account
-		}
 
 		// default:
 	}
@@ -1497,10 +1487,11 @@ func (c *Client) whatsAppOnSystemMsg(
 	}
 	// NEW Customer profile FOR UPDATE
 	customer := bot.Account{
-		ID:        0,          // unknown: resolve from store ?!
-		FirstName: "",         // unknown: resolve from store ?!
-		Channel:   "whatsapp", // update.Product,
-		Contact:   chatWAID,   // NEW_WA_ID: PHONE_NUMBER changed
+		ID:            0,          // unknown: resolve from store ?!
+		FirstName:     "",         // unknown: resolve from store ?!
+		Channel:       "whatsapp", // update.Product,
+		Contact:       chatWAID,   // NEW_WA_ID: PHONE_NUMBER changed
+		PhoneNumberID: account.ID,
 	}
 
 	// Update Customer profile
@@ -1622,10 +1613,11 @@ func (c *Client) whatsAppOnMessages(ctx context.Context, update *whatsapp.Update
 		// GET Sender as WA Customer contact name
 		sender := update.GetContact(message.From, message.FromUserID)
 		contact := bot.Account{
-			ID:        0,                // LOOKUP
-			FirstName: sender.GetName(), // contacts[message.from] ? profile.name : "noname"
-			Channel:   update.Product,   // "whatsapp",
-			Contact:   sender.Contact(), // PHONE_NUMBER or BSID
+			ID:            0,                // LOOKUP
+			FirstName:     sender.GetName(), // contacts[message.from] ? profile.name : "noname"
+			Channel:       update.Product,   // "whatsapp",
+			Contact:       sender.Contact(), // PHONE_NUMBER or BSID
+			PhoneNumberID: recipient.ID,
 		}
 
 		// GET Chat channel dialog

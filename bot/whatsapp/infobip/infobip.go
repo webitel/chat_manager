@@ -734,6 +734,8 @@ func (c *App) WebHook(w http.ResponseWriter, r *http.Request) {
 			Channel: strings.ToLower(recvUpdate.Integration), // "whatsapp" // "infobip_whatsapp",
 			// Information about recipient.
 			FirstName: recvUpdate.Contact.Name,
+			// Number the message was sent to.
+			PhoneNumberID: recvUpdate.To,
 		}
 		// Find Contact's Chat Thread
 		channel, err := c.Gateway.GetChannel(

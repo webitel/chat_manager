@@ -183,6 +183,10 @@ message SendMessageRequest {
   int64 profile_id = 2;
   // int64 conversation_id = 3;
   webitel.chat.server.Message message = 4;
+  // Provider's own identifier of the business number the chat runs on:
+  // phone_number_id for Meta, the number itself for Infobip.
+  // Empty if the provider has no numbers.
+  string phone_number_id = 5;
 }
 
 message SendMessageResponse {

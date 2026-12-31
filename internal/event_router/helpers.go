@@ -50,6 +50,14 @@ func (c *eventRouter) sendEventToWebitelUser(from *store.Channel, to *store.Chan
 	return nil
 }
 
+// ChannelPhoneNumberID returns the provider's identifier of the business number the chat runs on.
+func ChannelPhoneNumberID(props map[string]string) string {
+	if id := props["whatsapp.account"]; id != "" {
+		return id // Meta: phone number ID
+	}
+	return props["whatsapp.number"] // Infobip
+}
+
 func (c *eventRouter) sendMessageToBotUser(from *store.Channel, to *store.Channel, message *chat.Message) error {
 
 	switch to.Type {
@@ -94,6 +102,7 @@ func (c *eventRouter) sendMessageToBotUser(from *store.Channel, to *store.Channe
 		ProfileId:      profileID,
 		ExternalUserId: client.ExternalID.String,
 		Message:        message,
+		PhoneNumberId:  ChannelPhoneNumberID(to.Variables),
 	}
 
 	// // if _, err := e.botClient.SendMessage(context.Background(), botMessage, callOpts...); err != nil {
@@ -221,6 +230,7 @@ func (c *eventRouter) SendMessageToGateway(sender, target *app.Channel, message 
 		ExternalUserId: target.User.Contact,
 		ProfileId:      profileID,
 		Message:        message,
+		PhoneNumberId:  ChannelPhoneNumberID(target.Variables),
 	}
 
 	// // if _, err := e.botClient.SendMessage(context.Background(), botMessage, callOpts...); err != nil {
